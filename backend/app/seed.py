@@ -9,8 +9,10 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import select
 
 from .db import Base, SessionLocal, engine
+from decimal import Decimal
+
 from .models import (
-    Category, District, Event, EventParticipant, ModerationHistory, Problem,
+    Category, District, Donation, EstimateItem, Event, EventParticipant, ModerationHistory, Problem,
     ProblemSupport, Subscription, User,
 )
 from .security import hash_password
@@ -37,6 +39,8 @@ USERS = [
     ("Модератор Октябрьского", "mod.oktyabrsky@ecospot.kg", "moderator", ["Октябрьский", "Свердловский"]),
     ("Айгуль Организатор", "organizer@ecospot.kg", "organizer", []),
     ("Бекзат Житель", "user@ecospot.kg", "user", []),
+    ("ОсОО «Зелёный город» (спонсор)", "sponsor@ecospot.kg", "sponsor", []),
+    ("ИП Асанов — вывоз мусора", "executor@ecospot.kg", "executor", []),
 ]
 PROBLEMS = [
     ("Свалка у русла Ала-Арчи", "Строительный и бытовой мусор вдоль берега реки, примерно 30 м.", 0, 0, 42.8455, 74.5650, "ул. Ахунбаева / р. Ала-Арча", "confirmed", 1),
@@ -46,6 +50,7 @@ PROBLEMS = [
     ("Дым от сжигания мусора", "Каждый вечер жгут мусор на пустыре, сильный запах.", 3, 3, 42.8950, 74.6600, "ж/м Ак-Ордо", "pending", 2),
     ("Свалка шин у гаражей", "Около 100 старых шин сброшено за гаражным кооперативом.", 0, 0, 42.8630, 74.5420, "ул. Фучика", "resolved", 3),
     ("Стихийная свалка у Ошского рынка", "Рыночные отходы выбрасываются прямо на тротуар.", 0, 0, 42.8750, 74.5730, "ул. Бейшеналиевой", "in_progress", 1),
+    ("Заиленный пруд в парке Ататюрка", "Пруд зарос и заилен, на дне мусор, вода застаивается и пахнет.", 2, 1, 42.8470, 74.5870, "парк им. Ататюрка", "confirmed", 1),
 ]
 
 
@@ -71,7 +76,8 @@ def run(reset: bool = False) -> None:
         users.append(u)
     db.add_all(users)
     db.flush()
-    admin, mod1, mod2, organizer, citizen = users
+    admin, mod1, mod2, organizer, citizen, sponsor, executor = users
+    executor.phone = "+996 555 123 456"
 
     now = datetime.now(timezone.utc)
     problems = []
@@ -101,9 +107,31 @@ def run(reset: bool = False) -> None:
                problem_id=problems[6].id, organizer_id=organizer.id, type="volunteer", address=problems[6].address,
                lat=problems[6].lat, lng=problems[6].lng, starts_at=now - timedelta(hours=2),
                works=["Уборка тротуаров"], max_participants=15, planned_result="Чистая улица", status="in_progress")
+    pond = problems[7]
+    e3 = Event(title="Расчистка пруда в парке Ататюрка", description="Откачка воды, вывоз ила и мусора силами подрядчика, "
+               "затем волонтёры высаживают растения по берегу.", problem_id=pond.id, organizer_id=organizer.id,
+               type="funded", address=pond.address, lat=pond.lat, lng=pond.lng, starts_at=now + timedelta(days=30),
+               works=["Откачка воды", "Вывоз ила", "Высадка растений"], max_participants=25,
+               planned_result="Чистый пруд и благоустроенный берег", status="fundraising",
+               fundraising_deadline=date.today() + timedelta(days=20))
+    e3.estimate = [
+        EstimateItem(kind="works", title="Откачка воды и вывоз ила (подрядчик)", planned_amount=Decimal("30000")),
+        EstimateItem(kind="transport", title="Самосвал, 3 рейса", planned_amount=Decimal("9000")),
+        EstimateItem(kind="materials", title="Саженцы и мешки", planned_amount=Decimal("6000")),
+    ]
+    for item in e3.estimate:
+        item.approved_amount = item.planned_amount
+    e3.goal_amount = Decimal("45000")
     problems[0].status = "planned"
-    db.add_all([e1, e2])
+    pond.status = "planned"
+    db.add_all([e1, e2, e3])
     db.flush()
+    db.add_all([
+        Donation(event_id=e3.id, sponsor_id=sponsor.id, amount=Decimal("20000"), status="confirmed",
+                 provider_ref="pay_seed_1", confirmed_at=now - timedelta(days=2)),
+        Donation(event_id=e3.id, sponsor_id=citizen.id, amount=Decimal("5000"), status="confirmed",
+                 provider_ref="pay_seed_2", confirmed_at=now - timedelta(days=1), is_anonymous=True),
+    ])
     db.add(EventParticipant(event_id=e1.id, user_id=citizen.id))
     db.add(Subscription(user_id=citizen.id, district_id=districts[0].id))
     db.commit()

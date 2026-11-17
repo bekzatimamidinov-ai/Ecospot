@@ -42,3 +42,39 @@ export const VERIFIED = ["confirmed", "planned", "in_progress", "resolved"];
 export const fmtDate = (s: string) => new Date(s).toLocaleDateString("ru-RU");
 export const fmtDateTime = (s: string) =>
   new Date(s).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+export const PAYMENT_STATUS: Record<string, string> = {
+  created: "Создан",
+  pending: "Ожидает подтверждения",
+  confirmed: "Подтверждён",
+  declined: "Отклонён",
+  refunded: "Возвращён",
+};
+
+export const PAYOUT_STATUS: Record<string, string> = {
+  awaiting_review: "Ожидает проверки работ",
+  awaiting_payout: "Ожидает выплаты",
+  initiated: "Выплата инициирована",
+  paid: "Оплачено",
+  error: "Ошибка выплаты",
+  returned: "Возвращено",
+};
+
+export const EXPENSE_KIND: Record<string, string> = {
+  works: "Работы",
+  materials: "Материалы",
+  equipment: "Оборудование",
+  transport: "Транспорт",
+  other: "Другое",
+};
+
+export const REPORT_STATUS: Record<string, string> = {
+  submitted: "На проверке",
+  approved: "Утверждён и опубликован",
+  rejected: "Возвращён на доработку",
+};
+
+export const PHOTO_KIND: Record<string, string> = { before: "До", after: "После", document: "Документ" };
+
+export const money = (n: number | null | undefined) =>
+  `${(n ?? 0).toLocaleString("ru-RU", { maximumFractionDigits: 2 })} сом`;

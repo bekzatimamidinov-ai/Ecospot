@@ -34,7 +34,7 @@ export default function Login() {
         <ErrorText error={error} />
         <button className="btn" disabled={busy}>{busy ? "Вход…" : "Войти"}</button>
         <p className="small muted">Нет аккаунта? <Link to="/register">Зарегистрируйтесь</Link></p>
-        <p className="small muted">Восстановление пароля — в разработке (этап 2).</p>
+        <p className="small"><Link to="/forgot-password">Забыли пароль?</Link></p>
       </form>
     </div>
   );

@@ -97,7 +97,7 @@ export default function Home() {
             <Link to={`/events/${e.id}`} key={e.id} className="ecard">
               <div className="pcard-title">{e.title}</div>
               <div className="small muted">{fmtDateTime(e.starts_at)} · {EVENT_TYPE[e.type]}</div>
-              <div className="small">👥 {e.participants_count}/{e.max_participants}</div>
+              <div className="small">👥 {e.participants_count}/{e.max_participants}{e.type === "funded" && <> · 💰 {Math.round((e.collected * 100) / (e.goal_amount || 1))}% собрано</>}</div>
             </Link>
           ))}
           <Link to="/events" className="small">Все мероприятия →</Link>

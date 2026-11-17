@@ -12,3 +12,6 @@ frontend/dist/
 
 # IDE / OS
 Thumbs.db
+
+backend/outbox/
+backend/backups/

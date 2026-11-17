@@ -1,13 +1,12 @@
 import math
-import uuid
 from datetime import date
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from ..config import settings
 from ..db import get_db
+from ..uploads import save_upload
 from ..models import (
     AuditLog, Category, District, ModerationHistory, Problem, ProblemComment,
     ProblemPhoto, ProblemSupport, User,
@@ -21,7 +20,6 @@ from ..security import get_current_user, get_current_user_optional, require_role
 router = APIRouter(prefix="/api/problems", tags=["Экологические проблемы"])
 
 PUBLIC_STATUSES = ("pending", "extra_check", "confirmed", "planned", "in_progress", "resolved")
-ALLOWED_IMAGE = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 
 
 def nearest_district(db: Session, lat: float, lng: float) -> District:
@@ -149,15 +147,7 @@ async def upload_photos(pid: int, files: list[UploadFile] = File(...), db: Sessi
         raise HTTPException(403, "Добавлять фото может только автор")
     urls = []
     for f in files[:10]:
-        ext = ALLOWED_IMAGE.get(f.content_type or "")
-        if not ext:
-            raise HTTPException(400, f"Неподдерживаемый формат: {f.filename}")
-        content = await f.read()
-        if len(content) > 8 * 1024 * 1024:
-            raise HTTPException(400, "Файл больше 8 МБ")
-        name = f"{uuid.uuid4().hex}{ext}"
-        (settings.upload_dir / name).write_bytes(content)
-        url = f"/uploads/{name}"
+        url = await save_upload(f)
         db.add(ProblemPhoto(problem_id=p.id, url=url))
         urls.append(url)
     db.commit()

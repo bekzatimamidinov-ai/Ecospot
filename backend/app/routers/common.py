@@ -1,14 +1,16 @@
-"""Справочники, статистика по районам и базовое администрирование."""
+"""Справочники, жалобы и статистика."""
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import ROLES, Category, District, Event, EventParticipant, Problem, User
-from ..schemas import CategoryOut, DistrictOut, UserOut
-from ..security import require_roles
-from .auth import user_out
+from ..models import (
+    Category, Complaint, District, Donation, Event, EventParticipant, Expense, ModerationHistory, Problem,
+    ProblemComment, Payout, User,
+)
+from ..notify import admin_ids, notify
+from ..schemas import CategoryOut, ComplaintIn, ComplaintOut, DistrictOut, ShortUser
+from ..security import get_current_user, require_roles
 
 router = APIRouter(prefix="/api", tags=["Справочники и статистика"])
 
@@ -22,6 +24,31 @@ def districts(db: Session = Depends(get_db)):
 def categories(db: Session = Depends(get_db)):
     return db.scalars(select(Category).order_by(Category.id)).all()
 
+
+@router.get("/users/executors", response_model=list[ShortUser])
+def executors(db: Session = Depends(get_db), _: User = Depends(require_roles("organizer", "admin"))):
+    return db.scalars(select(User).where(User.role == "executor", User.is_active.is_(True)).order_by(User.name)).all()
+
+
+# ---------- Жалобы ----------
+
+TARGETS = {"problem": Problem, "event": Event, "comment": ProblemComment}
+
+
+@router.post("/complaints", response_model=ComplaintOut, status_code=201, tags=["Жалобы"])
+def create_complaint(data: ComplaintIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    if not db.get(TARGETS[data.target_type], data.target_id):
+        raise HTTPException(404, "Объект жалобы не найден")
+    c = Complaint(user_id=user.id, target_type=data.target_type, target_id=data.target_id, text=data.text)
+    db.add(c)
+    db.flush()
+    notify(db, admin_ids(db), "complaint", "Новая жалоба", data.text[:200], "/admin")
+    db.commit()
+    db.refresh(c)
+    return c
+
+
+# ---------- Статистика (FR-06, FR-22) ----------
 
 @router.get("/stats/districts")
 def district_stats(db: Session = Depends(get_db)):
@@ -41,46 +68,47 @@ def district_stats(db: Session = Depends(get_db)):
             "confirmed": by.get("confirmed", 0) + by.get("planned", 0),
             "in_progress": by.get("in_progress", 0),
             "resolved": by.get("resolved", 0),
+            "rejected": by.get("rejected", 0) + by.get("duplicate", 0),
             "events_planned": events.get(d.id, 0),
         })
     return result
 
 
+def _num(v) -> float:
+    return float(v or 0)
+
+
 @router.get("/stats/summary")
 def summary(db: Session = Depends(get_db)):
-    """FR-22 (базовая часть)."""
+    """FR-22: сводная статистика по проблемам, мероприятиям и финансам."""
     by_status = dict(db.execute(select(Problem.status, func.count()).group_by(Problem.status)).all())
-    by_cat = db.execute(select(Category.name, func.count(Problem.id)).join(Problem, isouter=True).group_by(Category.name)).all()
+    by_cat = db.execute(select(Category.name, Category.color, func.count(Problem.id))
+                        .join(Problem, isouter=True).group_by(Category.name, Category.color).order_by(func.count(Problem.id).desc())).all()
+    decisions = dict(db.execute(select(ModerationHistory.new_status, func.count())
+                                .where(ModerationHistory.moderator_id.is_not(None))
+                                .group_by(ModerationHistory.new_status)).all())
+    ev_type = dict(db.execute(select(Event.type, func.count()).group_by(Event.type)).all())
+    ev_status = dict(db.execute(select(Event.status, func.count()).group_by(Event.status)).all())
+    by_month = db.execute(
+        select(func.to_char(Problem.created_at, "YYYY-MM").label("m"), func.count()).group_by("m").order_by("m")
+    ).all()
     return {
         "problems_total": sum(by_status.values()),
         "by_status": by_status,
-        "by_category": [{"name": n, "count": c} for n, c in by_cat],
-        "events_total": db.scalar(select(func.count()).select_from(Event)) or 0,
+        "by_category": [{"name": n, "color": c, "count": k} for n, c, k in by_cat],
+        "by_month": [{"month": m, "count": k} for m, k in by_month],
+        "moderation": {"confirmed": decisions.get("confirmed", 0), "rejected": decisions.get("rejected", 0),
+                       "duplicate": decisions.get("duplicate", 0)},
+        "resolved_total": by_status.get("resolved", 0),
+        "events_total": sum(ev_type.values()),
+        "events_by_type": ev_type,
+        "events_by_status": ev_status,
+        "events_completed": ev_status.get("completed", 0),
         "participants_total": db.scalar(select(func.count()).select_from(EventParticipant).where(EventParticipant.status != "cancelled")) or 0,
+        "attended_total": db.scalar(select(func.count()).select_from(EventParticipant).where(EventParticipant.status == "attended")) or 0,
         "users_total": db.scalar(select(func.count()).select_from(User)) or 0,
+        "funds_raised": _num(db.scalar(select(func.sum(Donation.amount)).where(Donation.status == "confirmed"))),
+        "donations_count": db.scalar(select(func.count()).select_from(Donation).where(Donation.status == "confirmed")) or 0,
+        "expenses_total": _num(db.scalar(select(func.sum(Expense.amount)))),
+        "payouts_total": _num(db.scalar(select(func.sum(Payout.amount)).where(Payout.status == "paid"))),
     }
-
-
-# ---- Администрирование (частично, FR-21) ----
-class RoleIn(BaseModel):
-    role: str
-    district_ids: list[int] = []
-
-
-@router.get("/admin/users", response_model=list[UserOut], tags=["Администрирование"])
-def admin_users(db: Session = Depends(get_db), _: User = Depends(require_roles("admin"))):
-    return [user_out(u) for u in db.scalars(select(User).order_by(User.id)).all()]
-
-
-@router.put("/admin/users/{uid}/role", response_model=UserOut, tags=["Администрирование"])
-def set_role(uid: int, data: RoleIn, db: Session = Depends(get_db), _: User = Depends(require_roles("admin"))):
-    """Назначение ролей и закрепление модераторов за районами (FR-06)."""
-    if data.role not in ROLES:
-        raise HTTPException(400, "Неизвестная роль")
-    u = db.get(User, uid)
-    if not u:
-        raise HTTPException(404, "Пользователь не найден")
-    u.role = data.role
-    u.districts = [db.get(District, d) for d in data.district_ids if db.get(District, d)] if data.role == "moderator" else []
-    db.commit()
-    return user_out(u)

@@ -2,7 +2,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { ErrorText, StatusBadge } from "../components/common";
+import { ComplaintButton, ErrorText, StatusBadge } from "../components/common";
 import MapView from "../components/MapView";
 import { EVENT_STATUS, EVENT_TYPE, fmtDate, fmtDateTime, PRIORITY, PROBLEM_STATUS, VERIFIED } from "../labels";
 import { Comment, ProblemDetail } from "../types";
@@ -70,6 +70,7 @@ export default function ProblemPage() {
             )}
           </div>
           <ErrorText error={error} />
+          {user && user.id !== p.author.id && <ComplaintButton targetType="problem" targetId={p.id} label="Пожаловаться на сообщение" />}
           {p.photos.length > 0 && (
             <div className="photos">{p.photos.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="" /></a>)}</div>
           )}
@@ -102,7 +103,8 @@ export default function ProblemPage() {
         <section>
           <h3>Комментарии ({comments.length})</h3>
           {comments.map((c) => (
-            <div key={c.id} className="comment"><b>{c.user.name}</b> <span className="small muted">{fmtDateTime(c.created_at)}</span><div>{c.text}</div></div>
+            <div key={c.id} className="comment"><b>{c.user.name}</b> <span className="small muted">{fmtDateTime(c.created_at)}</span><div>{c.text}</div>
+              {user && user.id !== c.user.id && <ComplaintButton targetType="comment" targetId={c.id} />}</div>
           ))}
           {user ? (
             <form onSubmit={sendComment} className="row gap">

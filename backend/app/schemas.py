@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -25,7 +26,30 @@ class UserOut(ORM):
     email: str
     role: str
     created_at: datetime
+    is_active: bool = True
+    email_notifications: bool = True
+    phone: str | None = None
     district_ids: list[int] = []
+
+
+class ProfileIn(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    phone: str | None = Field(default=None, max_length=30)
+    email_notifications: bool = True
+
+
+class PasswordChangeIn(BaseModel):
+    old_password: str
+    new_password: str = Field(min_length=6, max_length=128)
+
+
+class ForgotIn(BaseModel):
+    email: EmailStr
+
+
+class ResetIn(BaseModel):
+    token: str
+    password: str = Field(min_length=6, max_length=128)
 
 
 class TokenOut(BaseModel):
@@ -135,6 +159,29 @@ class StatusIn(BaseModel):
 
 
 # --- Мероприятия ---
+EXPENSE_KIND = "^(works|materials|equipment|transport|other)$"
+
+
+class EstimateItemIn(BaseModel):
+    kind: str = Field(pattern=EXPENSE_KIND)
+    title: str = Field(min_length=2, max_length=200)
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+
+
+class EstimateItemOut(ORM):
+    id: int
+    kind: str
+    title: str
+    planned_amount: float
+    approved_amount: float | None
+
+
+class EventPhotoOut(ORM):
+    id: int
+    kind: str
+    url: str
+
+
 class EventIn(BaseModel):
     title: str = Field(min_length=3, max_length=200)
     description: str = Field(min_length=10)
@@ -147,6 +194,8 @@ class EventIn(BaseModel):
     works: list[str] = []
     max_participants: int = Field(default=20, ge=1, le=1000)
     planned_result: str = ""
+    estimate: list[EstimateItemIn] = []
+    fundraising_deadline: date | None = None
 
 
 class EventOut(ORM):
@@ -169,6 +218,11 @@ class EventOut(ORM):
     problem_title: str = ""
     participants_count: int = 0
     registered_by_me: bool = False
+    goal_amount: float | None = None
+    fundraising_deadline: date | None = None
+    review_comment: str | None = None
+    collected: float = 0
+    photos: list[EventPhotoOut] = []
 
 
 class ParticipantOut(ORM):
@@ -207,3 +261,173 @@ class SubscriptionsOut(BaseModel):
 class BroadcastIn(BaseModel):
     title: str
     body: str = ""
+
+
+class ReviewIn(BaseModel):
+    approve: bool
+    comment: str = ""
+
+
+# --- Финансы (FR-12 – FR-16) ---
+class DonationIn(BaseModel):
+    amount: Decimal = Field(gt=0, le=10_000_000, max_digits=12, decimal_places=2)
+    anonymous: bool = False
+
+
+class DonationOut(ORM):
+    id: int
+    event_id: int
+    amount: float
+    status: str
+    is_anonymous: bool
+    created_at: datetime
+    confirmed_at: datetime | None
+    sponsor_name: str | None = None
+    event_title: str = ""
+
+
+class CheckoutOut(BaseModel):
+    donation_id: int
+    provider_ref: str
+    checkout_url: str
+
+
+class CheckoutInfo(BaseModel):
+    provider_ref: str
+    amount: float
+    status: str
+    event_id: int
+    event_title: str
+
+
+class MockPayIn(BaseModel):
+    success: bool = True
+
+
+class WebhookIn(BaseModel):
+    provider_ref: str
+    status: str = Field(pattern="^(confirmed|declined|refunded)$")
+    signature: str
+
+
+class FundingOut(BaseModel):
+    goal: float
+    collected: float
+    remaining: float
+    percent: int
+    sponsors_count: int
+    deadline: date | None
+    status: str
+    donations: list[DonationOut]
+
+
+class ExpenseOut(ORM):
+    id: int
+    kind: str
+    title: str
+    amount: float
+    document_url: str | None
+    created_at: datetime
+
+
+class PayoutIn(BaseModel):
+    executor_id: int
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    work_description: str = Field(min_length=5)
+
+
+class PayoutReportIn(BaseModel):
+    report: str = Field(min_length=5)
+
+
+class PayoutOut(ORM):
+    id: int
+    event_id: int
+    executor: ShortUser
+    amount: float
+    status: str
+    work_description: str
+    report: str | None
+    documents: list[str]
+    review_comment: str | None
+    created_at: datetime
+    paid_at: datetime | None
+    event_title: str = ""
+
+
+class FinancialReportOut(ORM):
+    status: str
+    comment: str
+    review_comment: str | None
+    documents: list[str]
+    total_income: float
+    total_expenses: float
+    balance: float
+    submitted_at: datetime
+    reviewed_at: datetime | None
+
+
+class FinancialReportIn(BaseModel):
+    comment: str = ""
+
+
+class FinanceOut(BaseModel):
+    estimate: list[EstimateItemOut]
+    estimate_total: float
+    approved_total: float
+    income: float
+    expenses: list[ExpenseOut]
+    expenses_total: float
+    payouts: list[PayoutOut]
+    payouts_paid: float
+    balance: float
+    report: FinancialReportOut | None
+
+
+# --- Жалобы и администрирование (FR-21) ---
+class ComplaintIn(BaseModel):
+    target_type: str = Field(pattern="^(problem|event|comment)$")
+    target_id: int
+    text: str = Field(min_length=5, max_length=2000)
+
+
+class ComplaintOut(ORM):
+    id: int
+    user: ShortUser
+    target_type: str
+    target_id: int
+    text: str
+    status: str
+    resolution: str | None
+    created_at: datetime
+
+
+class ComplaintResolveIn(BaseModel):
+    status: str = Field(pattern="^(resolved|rejected)$")
+    resolution: str = ""
+    hide_target: bool = False
+
+
+class AuditOut(ORM):
+    id: int
+    user: ShortUser | None
+    action: str
+    entity: str
+    entity_id: int | None
+    details: dict | None
+    created_at: datetime
+
+
+class DistrictIn(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    center_lat: float = Field(ge=42.7, le=43.0)
+    center_lng: float = Field(ge=74.4, le=74.8)
+
+
+class CategoryIn(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    color: str = Field(default="#2e7d32", pattern="^#[0-9a-fA-F]{6}$")
+
+
+class ActiveIn(BaseModel):
+    is_active: bool

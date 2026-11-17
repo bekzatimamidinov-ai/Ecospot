@@ -64,6 +64,6 @@ def test_прочтение_уведомлений(client, auth, new_problem):
 
 def test_общая_рассылка_администратора(client, auth):
     r = client.post("/api/notifications/broadcast", json={"title": "Субботник в субботу"}, headers=auth(ADMIN))
-    assert r.json()["sent"] == 5
+    assert r.json()["sent"] == 7
     assert "Субботник в субботу" in titles(client, auth(USER))
     assert client.post("/api/notifications/broadcast", json={"title": "x"}, headers=auth(USER)).status_code == 403

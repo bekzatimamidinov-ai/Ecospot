@@ -10,6 +10,7 @@ interface Ctx {
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<void>;
   logout: () => void;
+  setUser: (u: User) => void;
 }
 
 const AuthContext = createContext<Ctx>(null!);
@@ -47,7 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, ready, districts, categories, login, register, logout }}>
+    <AuthContext.Provider value={{ user, ready, districts, categories, login, register, logout, setUser }}>
       {children}
     </AuthContext.Provider>
   );

@@ -24,6 +24,7 @@ export default function Header() {
         <NavLink to="/" end>Карта</NavLink>
         <NavLink to="/events">Мероприятия</NavLink>
         <NavLink to="/funding">Финансирование</NavLink>
+        <NavLink to="/stats">Статистика</NavLink>
         {user && (user.role === "moderator" || user.role === "admin") && <NavLink to="/moderation">Модерация</NavLink>}
         {user?.role === "admin" && <NavLink to="/admin">Админ</NavLink>}
         {user ? (

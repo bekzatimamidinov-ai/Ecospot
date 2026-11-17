@@ -13,7 +13,13 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 24
     upload_dir: Path = BASE_DIR / "uploads"
+    outbox_dir: Path = BASE_DIR / "outbox"
+    backup_dir: Path = BASE_DIR / "backups"
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    frontend_url: str = "http://localhost:5173"
+    mail_from: str = "EcoSpot <noreply@ecospot.kg>"
+    payment_webhook_secret: str = "ecospot-payment-webhook-secret-dev-2026"
+    password_reset_minutes: int = 60
 
 
 settings = Settings()

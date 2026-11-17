@@ -1,25 +1,38 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .. import finance
 from ..db import get_db
-from ..models import AuditLog, Event, EventParticipant, Problem, User
-from ..notify import notify
-from ..schemas import EventIn, EventOut, EventStatusIn, ParticipantOut
+from ..models import AuditLog, Donation, EstimateItem, Event, EventParticipant, EventPhoto, Payout, Problem, User
+from ..notify import admin_ids, notify
+from ..schemas import EventIn, EventOut, EventStatusIn, ParticipantOut, ReviewIn
 from ..security import get_current_user, get_current_user_optional, require_roles
+from ..uploads import save_upload
 
 router = APIRouter(prefix="/api/events", tags=["Мероприятия"])
 
 # Связь статуса мероприятия со статусом проблемы (UC-03: «Система обновляет статус проблемы»)
-PROBLEM_STATUS_BY_EVENT = {"planned": "planned", "in_progress": "in_progress", "completed": "resolved"}
-EVENT_TRANSITIONS = {
+PROBLEM_STATUS_BY_EVENT = {"planned": "planned", "fundraising": "planned", "in_progress": "in_progress", "completed": "resolved"}
+
+# Допустимые ручные переходы статусов (раздел 8.2 ТЗ).
+# fundraising → funded выполняется автоматически при достижении суммы.
+VOLUNTEER_TRANSITIONS = {
     "draft": {"planned", "cancelled"},
     "planned": {"in_progress", "cancelled"},
     "in_progress": {"awaiting_review", "completed", "cancelled"},
     "awaiting_review": {"completed", "in_progress"},
 }
+FUNDED_TRANSITIONS = {
+    "draft": {"awaiting_approval", "cancelled"},
+    "fundraising": {"cancelled"},
+    "funded": {"in_progress", "cancelled"},
+    "in_progress": {"awaiting_review", "cancelled"},
+    "awaiting_review": {"completed", "in_progress"},
+}
+REGISTRATION_OPEN = ("planned", "fundraising", "funded")
 
 
 def active_count(db: Session, eid: int) -> int:
@@ -31,6 +44,8 @@ def to_out(db: Session, e: Event, user: User | None) -> EventOut:
     out = EventOut.model_validate(e)
     out.problem_title = e.problem.title
     out.participants_count = active_count(db, e.id)
+    if e.type == "funded":
+        out.collected = float(finance.collected(db, e.id))
     if user:
         out.registered_by_me = db.scalar(select(EventParticipant).where(
             EventParticipant.event_id == e.id, EventParticipant.user_id == user.id,
@@ -45,28 +60,47 @@ def get_event(db: Session, eid: int) -> Event:
     return e
 
 
+def require_organizer(e: Event, user: User) -> None:
+    if user.id != e.organizer_id and user.role != "admin":
+        raise HTTPException(403, "Действие доступно только организатору мероприятия")
+
+
 def participant_ids(e: Event) -> list[int]:
     return [p.user_id for p in e.participants if p.status != "cancelled"]
+
+
+def sponsor_ids(db: Session, eid: int) -> list[int]:
+    return list(db.scalars(select(Donation.sponsor_id).where(Donation.event_id == eid, Donation.status == "confirmed")))
+
+
+def is_visible(e: Event, user: User | None) -> bool:
+    """Черновики и мероприятия на согласовании видят только организатор и администратор."""
+    if e.status not in ("draft", "awaiting_approval"):
+        return True
+    return bool(user and (user.id == e.organizer_id or user.role == "admin"))
 
 
 @router.get("", response_model=list[EventOut])
 def list_events(db: Session = Depends(get_db), user: User | None = Depends(get_current_user_optional),
                 type: str | None = None, status: list[str] | None = Query(None),
-                district_id: int | None = None, upcoming: bool = False, mine: bool = False):
+                district_id: int | None = None, upcoming: bool = False, mine: bool = False, q: str | None = None):
     stmt = select(Event).join(Problem)
     if type:
         stmt = stmt.where(Event.type == type)
-    if status:
-        stmt = stmt.where(Event.status.in_(status))
-    else:
-        stmt = stmt.where(Event.status != "draft")
-    if district_id:
-        stmt = stmt.where(Problem.district_id == district_id)
-    if upcoming:
-        stmt = stmt.where(Event.starts_at >= datetime.now(timezone.utc), Event.status.in_(("planned", "fundraising", "funded")))
     if mine and user:
         stmt = stmt.where(Event.organizer_id == user.id)
-    return [to_out(db, e, user) for e in db.scalars(stmt.order_by(Event.starts_at)).all()]
+    elif status:
+        stmt = stmt.where(Event.status.in_(status))
+    else:
+        stmt = stmt.where(Event.status.notin_(("draft", "awaiting_approval")))
+    if district_id:
+        stmt = stmt.where(Problem.district_id == district_id)
+    if q:
+        stmt = stmt.where(Event.title.ilike(f"%{q}%") | Event.address.ilike(f"%{q}%"))
+    if upcoming:
+        stmt = stmt.where(Event.starts_at >= datetime.now(timezone.utc), Event.status.in_(REGISTRATION_OPEN))
+    rows = [e for e in db.scalars(stmt.order_by(Event.starts_at)).all() if is_visible(e, user)]
+    return [to_out(db, e, user) for e in rows]
 
 
 @router.get("/participating", response_model=list[EventOut])
@@ -82,15 +116,27 @@ def create_event(data: EventIn, db: Session = Depends(get_db),
     p = db.get(Problem, data.problem_id)
     if not p or p.status not in ("confirmed", "planned", "in_progress"):
         raise HTTPException(400, "Мероприятие можно создать только для подтверждённой проблемы")
+    e = Event(**data.model_dump(exclude={"lat", "lng", "estimate"}), lat=data.lat or p.lat, lng=data.lng or p.lng,
+              organizer_id=user.id)
     if data.type == "funded":
-        raise HTTPException(501, "Финансируемые мероприятия будут доступны на следующем этапе")
-    e = Event(**data.model_dump(exclude={"lat", "lng"}), lat=data.lat or p.lat, lng=data.lng or p.lng,
-              organizer_id=user.id, status="planned")
+        # FR-12: смета обязательна, сумма = итог сметы; затем согласование администратором
+        if not data.estimate:
+            raise HTTPException(400, "Для финансируемого мероприятия нужна смета")
+        if not data.fundraising_deadline:
+            raise HTTPException(400, "Укажите срок сбора средств")
+        e.estimate = [EstimateItem(kind=i.kind, title=i.title, planned_amount=i.amount) for i in data.estimate]
+        e.goal_amount = sum(i.amount for i in data.estimate)
+        e.status = "awaiting_approval"
+    else:
+        e.status = "planned"
     db.add(e)
     db.flush()
-    if p.status == "confirmed":
+    if data.type == "volunteer" and p.status == "confirmed":
         p.status = "planned"
-    db.add(AuditLog(user_id=user.id, action="create", entity="event", entity_id=e.id))
+    if e.status == "awaiting_approval":
+        notify(db, admin_ids(db), "event_approval", f"Смета на согласование: «{e.title}»",
+               f"Сумма: {e.goal_amount} сом", f"/events/{e.id}")
+    db.add(AuditLog(user_id=user.id, action="create", entity="event", entity_id=e.id, details={"type": e.type}))
     db.commit()
     db.refresh(e)
     return to_out(db, e, user)
@@ -98,7 +144,34 @@ def create_event(data: EventIn, db: Session = Depends(get_db),
 
 @router.get("/{eid}", response_model=EventOut)
 def event_detail(eid: int, db: Session = Depends(get_db), user: User | None = Depends(get_current_user_optional)):
-    return to_out(db, get_event(db, eid), user)
+    e = get_event(db, eid)
+    if not is_visible(e, user):
+        raise HTTPException(404, "Мероприятие не найдено")
+    return to_out(db, e, user)
+
+
+@router.post("/{eid}/approve", response_model=EventOut, tags=["Администрирование"])
+def approve_event(eid: int, data: ReviewIn, db: Session = Depends(get_db), user: User = Depends(require_roles("admin"))):
+    """Утверждение сметы финансируемого мероприятия и открытие сбора средств."""
+    e = get_event(db, eid)
+    if e.status != "awaiting_approval":
+        raise HTTPException(400, "Мероприятие не ожидает согласования")
+    e.review_comment = data.comment or None
+    if data.approve:
+        for item in e.estimate:
+            item.approved_amount = item.planned_amount
+        e.status = "fundraising"
+        if e.problem.status == "confirmed":
+            e.problem.status = "planned"
+        notify(db, [e.organizer_id], "event_approved", f"Смета утверждена: «{e.title}»",
+               "Сбор средств открыт.", f"/events/{e.id}")
+    else:
+        e.status = "draft"
+        notify(db, [e.organizer_id], "event_rejected", f"Смета отклонена: «{e.title}»",
+               f"Комментарий: {data.comment}", f"/events/{e.id}")
+    db.add(AuditLog(user_id=user.id, action="approve" if data.approve else "reject", entity="event", entity_id=e.id))
+    db.commit()
+    return to_out(db, e, user)
 
 
 @router.get("/{eid}/participants", response_model=list[ParticipantOut])
@@ -110,7 +183,7 @@ def participants(eid: int, db: Session = Depends(get_db)):
 def register(eid: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """FR-17: запись с ограничением по максимуму участников."""
     e = get_event(db, eid)
-    if e.status not in ("planned", "funded"):
+    if e.status not in REGISTRATION_OPEN:
         raise HTTPException(400, "Регистрация на это мероприятие закрыта")
     rec = db.scalar(select(EventParticipant).where(EventParticipant.event_id == eid, EventParticipant.user_id == user.id))
     if rec and rec.status != "cancelled":
@@ -143,8 +216,7 @@ def cancel(eid: int, db: Session = Depends(get_db), user: User = Depends(get_cur
 def mark_attended(eid: int, participant_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """FR-11: учёт фактического участия."""
     e = get_event(db, eid)
-    if user.id != e.organizer_id and user.role != "admin":
-        raise HTTPException(403, "Только организатор")
+    require_organizer(e, user)
     rec = db.get(EventParticipant, participant_id)
     if not rec or rec.event_id != eid:
         raise HTTPException(404, "Участник не найден")
@@ -157,31 +229,56 @@ def mark_attended(eid: int, participant_id: int, db: Session = Depends(get_db), 
 def update_event(eid: int, data: EventIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Изменение даты/места → уведомление участникам (FR-11)."""
     e = get_event(db, eid)
-    if user.id != e.organizer_id and user.role != "admin":
-        raise HTTPException(403, "Только организатор")
+    require_organizer(e, user)
     changed = e.starts_at != data.starts_at or e.address != data.address
     for k in ("title", "description", "address", "starts_at", "works", "max_participants", "planned_result"):
         setattr(e, k, getattr(data, k))
     if data.lat and data.lng:
         e.lat, e.lng = data.lat, data.lng
+    # смету можно менять только до утверждения
+    if e.type == "funded" and e.status == "draft" and data.estimate:
+        e.estimate = [EstimateItem(kind=i.kind, title=i.title, planned_amount=i.amount) for i in data.estimate]
+        e.goal_amount = sum(i.amount for i in data.estimate)
+        e.fundraising_deadline = data.fundraising_deadline or e.fundraising_deadline
     if changed:
-        notify(db, participant_ids(e), "event_changed", f"Изменения в мероприятии «{e.title}»",
+        notify(db, participant_ids(e) + sponsor_ids(db, e.id), "event_changed", f"Изменения в мероприятии «{e.title}»",
                f"Новая дата: {e.starts_at:%d.%m.%Y %H:%M}. Место: {e.address}", f"/events/{e.id}")
     db.commit()
     return to_out(db, e, user)
+
+
+def refund_all(db: Session, e: Event) -> int:
+    """При отмене финансируемого мероприятия подтверждённые взносы возвращаются спонсорам."""
+    rows = db.scalars(select(Donation).where(Donation.event_id == e.id, Donation.status == "confirmed")).all()
+    for d in rows:
+        d.status = "refunded"
+    if rows:
+        notify(db, [d.sponsor_id for d in rows], "donation_refunded", f"Возврат средств: «{e.title}»",
+               "Мероприятие отменено, ваш взнос возвращён через платёжный сервис.", f"/events/{e.id}")
+    return len(rows)
 
 
 @router.post("/{eid}/status", response_model=EventOut)
 def change_status(eid: int, data: EventStatusIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """FR-18: смена статуса мероприятия и синхронизация статуса проблемы."""
     e = get_event(db, eid)
-    if user.id != e.organizer_id and user.role != "admin":
-        raise HTTPException(403, "Только организатор")
-    if data.status not in EVENT_TRANSITIONS.get(e.status, set()):
+    require_organizer(e, user)
+    transitions = FUNDED_TRANSITIONS if e.type == "funded" else VOLUNTEER_TRANSITIONS
+    if data.status not in transitions.get(e.status, set()):
         raise HTTPException(400, f"Недопустимый переход {e.status} → {data.status}")
+    if data.status == "cancelled" and e.type == "funded":
+        paid = db.scalar(select(func.count()).select_from(Payout).where(Payout.event_id == e.id, Payout.status.in_(("initiated", "paid"))))
+        if paid:
+            raise HTTPException(400, "Нельзя отменить: исполнителю уже выплачены средства")
+        refund_all(db, e)
     if data.status == "completed":
         if not (data.result_report or e.result_report):
             raise HTTPException(400, "Для завершения нужен отчёт о результате")
+        if e.type == "funded":
+            open_payouts = db.scalar(select(func.count()).select_from(Payout).where(
+                Payout.event_id == e.id, Payout.status.in_(("awaiting_review", "awaiting_payout", "initiated"))))
+            if open_payouts:
+                raise HTTPException(400, "Сначала завершите проверку и выплаты исполнителям")
         e.completed_at = datetime.now(timezone.utc)
     if data.result_report:
         e.result_report = data.result_report
@@ -190,8 +287,25 @@ def change_status(eid: int, data: EventStatusIn, db: Session = Depends(get_db), 
         e.problem.status = PROBLEM_STATUS_BY_EVENT[data.status]
     if data.status == "cancelled" and e.problem.status == "planned":
         e.problem.status = "confirmed"
-    notify(db, participant_ids(e), "event_status", f"Мероприятие «{e.title}»: статус обновлён",
+    notify(db, participant_ids(e) + sponsor_ids(db, e.id), "event_status", f"Мероприятие «{e.title}»: статус обновлён",
            e.result_report or "", f"/events/{e.id}")
     db.add(AuditLog(user_id=user.id, action=f"event_status:{data.status}", entity="event", entity_id=e.id))
     db.commit()
+    return to_out(db, e, user)
+
+
+@router.post("/{eid}/photos", response_model=EventOut)
+async def upload_event_photos(eid: int, kind: str = Form("after"), files: list[UploadFile] = File(...),
+                              db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """FR-11, FR-18: фото «до» и «после», подтверждающие документы."""
+    e = get_event(db, eid)
+    is_executor = db.scalar(select(Payout).where(Payout.event_id == e.id, Payout.executor_id == user.id)) is not None
+    if not (user.id == e.organizer_id or user.role == "admin" or is_executor):
+        raise HTTPException(403, "Загружать фото может организатор или исполнитель")
+    if kind not in ("before", "after", "document"):
+        raise HTTPException(400, "Неизвестный тип фото")
+    for f in files[:10]:
+        db.add(EventPhoto(event_id=e.id, kind=kind, url=await save_upload(f, allow_documents=kind == "document")))
+    db.commit()
+    db.refresh(e)
     return to_out(db, e, user)

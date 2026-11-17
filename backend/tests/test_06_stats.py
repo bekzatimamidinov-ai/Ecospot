@@ -25,7 +25,7 @@ def test_счётчики_района_меняются_после_модера�
 
 def test_общая_статистика(client):
     s = client.get("/api/stats/summary").json()
-    assert s["problems_total"] == 7
-    assert s["users_total"] == 5
+    assert s["problems_total"] == 8
+    assert s["users_total"] == 7
     assert s["by_status"]["resolved"] == 1
-    assert sum(c["count"] for c in s["by_category"]) == 7
+    assert sum(c["count"] for c in s["by_category"]) == 8
