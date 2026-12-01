@@ -21,8 +21,9 @@ def test_организатор_создаёт_волонтёрское_меро
     assert client.get(f"/api/problems/{CONFIRMED_PROBLEM_ID}").json()["status"] == "planned"
 
 
-def test_обычный_пользователь_не_может_создать_мероприятие(client, auth):
-    assert make_event(client, auth(USER)).status_code == 403
+def test_житель_может_провести_субботник(client, auth):
+    r = make_event(client, auth(USER))
+    assert r.status_code == 201 and r.json()["organizer"]["name"] == "Бекзат Житель"
 
 
 def test_мероприятие_только_для_подтверждённой_проблемы(client, auth, new_problem):

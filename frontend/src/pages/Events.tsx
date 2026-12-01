@@ -22,7 +22,7 @@ export default function Events() {
     <div className="container">
       <div className="row-between">
         <h2>Мероприятия</h2>
-        {user && (user.role === "organizer" || user.role === "admin") && <Link to="/events/new" className="btn">+ Создать мероприятие</Link>}
+        {user && <Link to="/events/new" className="btn">+ Создать мероприятие</Link>}
       </div>
       <div className="filters">
         <select value={districtId} onChange={(e) => setDistrictId(e.target.value)}>

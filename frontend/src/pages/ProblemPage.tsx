@@ -83,7 +83,7 @@ export default function ProblemPage() {
             {isAuthor && ON_CHECK.includes(p.status) && p.status !== "needs_info" && (
               <Link className="btn btn-outline" to={`/problems/${p.id}/edit`}>✎ Изменить сообщение</Link>
             )}
-            {user && (user.role === "organizer" || user.role === "admin") && ["confirmed", "planned", "in_progress"].includes(p.status) && (
+            {user && ["confirmed", "planned", "in_progress"].includes(p.status) && (
               <Link className="btn btn-outline" to={`/events/new?problem=${p.id}`}>+ Создать мероприятие</Link>
             )}
           </div>

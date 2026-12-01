@@ -6,10 +6,12 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import (
     Category, Complaint, District, Donation, Event, EventParticipant, Expense, ModerationHistory, Problem,
-    ProblemComment, Payout, User,
+    OrganizerRequest, ProblemComment, Payout, User,
 )
 from ..notify import admin_ids, notify
-from ..schemas import CategoryOut, ComplaintIn, ComplaintOut, DistrictOut, ShortUser
+from ..schemas import (
+    CategoryOut, ComplaintIn, ComplaintOut, DistrictOut, OrganizerRequestIn, OrganizerRequestOut, ShortUser,
+)
 from ..security import get_current_user, require_roles
 
 router = APIRouter(prefix="/api", tags=["Справочники и статистика"])
@@ -28,6 +30,43 @@ def categories(db: Session = Depends(get_db)):
 @router.get("/users/executors", response_model=list[ShortUser])
 def executors(db: Session = Depends(get_db), _: User = Depends(require_roles("organizer", "admin"))):
     return db.scalars(select(User).where(User.role == "executor", User.is_active.is_(True)).order_by(User.name)).all()
+
+
+# ---------- Заявки на роль организатора ----------
+
+def organizer_request_out(db: Session, r: OrganizerRequest) -> OrganizerRequestOut:
+    out = OrganizerRequestOut.model_validate(r)
+    by = dict(db.execute(select(Event.status, func.count()).where(Event.organizer_id == r.user_id)
+                         .group_by(Event.status)).all())
+    out.events_organized = sum(by.values())
+    out.events_completed = by.get("completed", 0)
+    return out
+
+
+@router.get("/organizer-requests/my", response_model=OrganizerRequestOut | None, tags=["Организаторы"])
+def my_organizer_request(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Последняя заявка пользователя (или null, если не подавал)."""
+    r = db.scalar(select(OrganizerRequest).where(OrganizerRequest.user_id == user.id)
+                  .order_by(OrganizerRequest.id.desc()).limit(1))
+    return organizer_request_out(db, r) if r else None
+
+
+@router.post("/organizer-requests", response_model=OrganizerRequestOut, status_code=201, tags=["Организаторы"])
+def create_organizer_request(data: OrganizerRequestIn, db: Session = Depends(get_db),
+                             user: User = Depends(get_current_user)):
+    if user.role != "user":
+        raise HTTPException(400, "Заявку подаёт житель — у вас уже другая роль")
+    if db.scalar(select(OrganizerRequest).where(OrganizerRequest.user_id == user.id,
+                                                OrganizerRequest.status == "pending")):
+        raise HTTPException(400, "Заявка уже на рассмотрении")
+    r = OrganizerRequest(user_id=user.id, phone=data.phone.strip(), about=data.about.strip())
+    db.add(r)
+    db.flush()
+    notify(db, admin_ids(db), "organizer_request", "Заявка на роль организатора",
+           f"{user.name}: {data.about[:200]}", "/admin")
+    db.commit()
+    db.refresh(r)
+    return organizer_request_out(db, r)
 
 
 # ---------- Жалобы ----------

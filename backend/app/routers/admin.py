@@ -7,16 +7,17 @@ from sqlalchemy.orm import Session
 from .. import finance
 from ..db import get_db
 from ..models import (
-    ROLES, AuditLog, Category, Complaint, District, Donation, Event, FinancialReport, Payout, Problem,
-    ProblemComment, User,
+    ROLES, AuditLog, Category, Complaint, District, Donation, Event, FinancialReport, OrganizerRequest, Payout,
+    Problem, ProblemComment, User,
 )
 from ..notify import notify
 from ..schemas import (
     ActiveIn, AuditOut, CategoryIn, CategoryOut, ComplaintOut, ComplaintResolveIn, DistrictIn, DistrictOut,
-    DonationOut, EventOut, PayoutOut, UserOut,
+    DonationOut, EventOut, OrganizerRequestOut, OrganizerReviewIn, PayoutOut, UserOut,
 )
 from ..security import require_roles
 from .auth import user_out
+from .common import organizer_request_out
 from .events import to_out
 from .funding import apply_payment_status, donation_out, payout_out
 
@@ -144,6 +145,43 @@ def delete_category(cid: int, db: Session = Depends(get_db), admin: User = Depen
     db.delete(c)
     log(db, admin, "delete", "category", cid)
     db.commit()
+
+
+# ---------- Заявки на роль организатора ----------
+
+@router.get("/organizer-requests", response_model=list[OrganizerRequestOut])
+def organizer_requests(db: Session = Depends(get_db), _: User = Depends(admin_only), status: str | None = None):
+    stmt = select(OrganizerRequest).order_by(OrganizerRequest.created_at.desc())
+    if status:
+        stmt = stmt.where(OrganizerRequest.status == status)
+    return [organizer_request_out(db, r) for r in db.scalars(stmt).all()]
+
+
+@router.post("/organizer-requests/{rid}/review", response_model=OrganizerRequestOut)
+def review_organizer_request(rid: int, data: OrganizerReviewIn, db: Session = Depends(get_db),
+                             admin: User = Depends(admin_only)):
+    r = db.get(OrganizerRequest, rid)
+    if not r:
+        raise HTTPException(404, "Заявка не найдена")
+    if r.status != "pending":
+        raise HTTPException(400, "Заявка уже рассмотрена")
+    if not data.approve and not data.comment.strip():
+        raise HTTPException(400, "Укажите причину отказа — житель её увидит")
+    r.status = "approved" if data.approve else "rejected"
+    r.comment = data.comment.strip() or None
+    r.reviewed_by = admin.id
+    if data.approve:
+        if r.user.role == "user":
+            r.user.role = "organizer"
+        r.user.phone = r.user.phone or r.phone
+        notify(db, [r.user_id], "organizer_approved", "Вы — организатор",
+               "Заявка одобрена: теперь вы можете открывать сборы средств.", "/events/new")
+    else:
+        notify(db, [r.user_id], "organizer_rejected", "Заявка на роль организатора отклонена",
+               f"Причина: {r.comment}", "/profile")
+    log(db, admin, f"organizer:{r.status}", "user", r.user_id)
+    db.commit()
+    return organizer_request_out(db, r)
 
 
 # ---------- Жалобы ----------

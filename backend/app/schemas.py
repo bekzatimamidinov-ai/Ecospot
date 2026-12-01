@@ -425,6 +425,29 @@ class ComplaintOut(ORM):
     created_at: datetime
 
 
+class OrganizerRequestIn(BaseModel):
+    phone: str = Field(min_length=5, max_length=30)
+    about: str = Field(min_length=10, max_length=2000)
+
+
+class OrganizerRequestOut(ORM):
+    id: int
+    user: ShortUser
+    phone: str
+    about: str
+    status: str
+    comment: str | None
+    created_at: datetime
+    # что житель уже сделал на платформе — по этому администратор решает, доверять ли ему деньги
+    events_organized: int = 0
+    events_completed: int = 0
+
+
+class OrganizerReviewIn(BaseModel):
+    approve: bool
+    comment: str = ""
+
+
 class ComplaintResolveIn(BaseModel):
     status: str = Field(pattern="^(resolved|rejected)$")
     resolution: str = ""

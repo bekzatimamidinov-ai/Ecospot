@@ -297,6 +297,20 @@ class Complaint(TimestampMixin, Base):
     user: Mapped[User] = relationship(foreign_keys=[user_id])
 
 
+class OrganizerRequest(TimestampMixin, Base):
+    """Заявка жителя на роль организатора — нужна, чтобы открывать сборы средств."""
+    __tablename__ = "organizer_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    phone: Mapped[str] = mapped_column(String(30))
+    about: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|approved|rejected
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)   # ответ администратора
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+    user: Mapped[User] = relationship(foreign_keys=[user_id])
+
+
 class PasswordResetToken(TimestampMixin, Base):
     """Токен восстановления пароля (FR-01). Хранится только хеш."""
     __tablename__ = "password_reset_tokens"
