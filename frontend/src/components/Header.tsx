@@ -54,7 +54,7 @@ export default function Header() {
         <b>{user.name}</b>
         <span className="small muted">{ROLE[user.role] ?? user.role}</span>
       </div>
-      <button className="icon-btn" onClick={doLogout} title="Выйти" aria-label="Выйти">⎋</button>
+      <button className="btn btn-outline btn-sm" onClick={doLogout}>Выйти</button>
     </div>
   ) : (
     <div className="side-guest">

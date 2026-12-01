@@ -23,6 +23,8 @@ export default function Home() {
   const [showFilters, setShowFilters] = useState(false);
   const [tab, setTab] = useState<Tab>("problems");
   const [listOpen, setListOpen] = useState(false); // телефон: список поверх карты
+  const [hoverId, setHoverId] = useState<number | null>(null); // подсветка точки при наведении на карточку
+  const [legendOpen] = useState(() => window.innerWidth > 900);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -45,14 +47,16 @@ export default function Home() {
 
   return (
     <div className={listOpen ? "home list-open" : "home"}>
-      <MapView problems={problems} events={showEvents ? events : []} center={center} zoom={district ? 13 : 12} height="100%" />
-
       <section className={listOpen ? "home-panel open" : "home-panel"}>
+        <div className="panel-head">
+          <h1>Карта проблем Бишкека</h1>
+          <p className="small muted">Нажмите на точку на карте или выберите проблему в списке, чтобы открыть подробности.</p>
+        </div>
         <div className="search-row">
           <input type="search" placeholder="Поиск по названию или адресу…" value={q} onChange={(e) => setQ(e.target.value)} />
-          <button className={showFilters || activeFilters ? "icon-btn filter-btn on" : "icon-btn filter-btn"}
-            onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters} title="Фильтры">
-            ⚙{activeFilters > 0 && <span className="side-badge">{activeFilters}</span>}
+          <button className={showFilters || activeFilters ? "filter-btn on" : "filter-btn"}
+            onClick={() => setShowFilters(!showFilters)} aria-expanded={showFilters}>
+            Фильтры{activeFilters > 0 && <span className="side-badge">{activeFilters}</span>}
           </button>
         </div>
 
@@ -91,7 +95,11 @@ export default function Home() {
         <div className="panel-list">
           {tab === "problems" && (
             problems.length === 0 ? <p className="muted center">Ничего не найдено</p>
-              : problems.map((p) => <ProblemCard key={p.id} p={p} />)
+              : problems.map((p) => (
+                <div key={p.id} onMouseEnter={() => setHoverId(p.id)} onMouseLeave={() => setHoverId(null)}>
+                  <ProblemCard p={p} />
+                </div>
+              ))
           )}
           {tab === "events" && (
             events.length === 0 ? <p className="muted center">Нет запланированных мероприятий</p>
@@ -106,8 +114,12 @@ export default function Home() {
         </div>
       </section>
 
-      <details className="map-legend">
-        <summary>Обозначения</summary>
+      <div className="home-map">
+      <MapView problems={problems} events={showEvents ? events : []} center={center} zoom={district ? 13 : 12}
+        height="100%" highlightId={hoverId} />
+
+      <details className="map-legend" open={legendOpen}>
+        <summary>Что означают цвета</summary>
         {Object.entries(PROBLEM_STATUS).filter(([k]) => !["rejected", "duplicate"].includes(k)).map(([k, v]) => (
           <div key={k}><i style={{ background: v.color }} />{v.label}</div>
         ))}
@@ -119,6 +131,7 @@ export default function Home() {
         {listOpen ? "🗺️ Карта" : `☰ Список · ${tab === "problems" ? problems.length : events.length}`}
       </button>
       <Link to={newProblemHref} className="fab" aria-label="Сообщить о проблеме" title="Сообщить о проблеме">+</Link>
+      </div>
     </div>
   );
 }

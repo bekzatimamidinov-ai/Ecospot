@@ -291,18 +291,26 @@ details summary { cursor: pointer; margin: 6px 0; }
 .view-toggle, .fab { display: none; }
 
 /* ---------- Главный экран: карта на весь экран ---------- */
-.home { position: relative; height: 100vh; height: 100dvh; }
+/* Компьютер: список колонкой слева, карта справа — ничего не перекрывает точки */
+.home { display: grid; grid-template-columns: 390px 1fr; height: 100vh; height: 100dvh; }
+.home-map { position: relative; min-width: 0; }
 .home .map { border: 0; border-radius: 0; }
 .home-panel {
-  position: absolute; z-index: 500; top: 16px; left: 16px; bottom: 16px; width: 380px;
-  display: flex; flex-direction: column; gap: 10px; padding: 14px;
-  background: rgba(255, 255, 255, 0.97); border: 1px solid var(--border); border-radius: 18px;
-  box-shadow: 0 8px 30px rgba(27, 94, 32, 0.16);
+  display: flex; flex-direction: column; gap: 10px; padding: 18px 16px 12px; min-height: 0;
+  background: #fff; border-right: 1px solid var(--border);
 }
+.panel-head h1 { font-size: 1.2rem; margin: 0 0 4px; }
+.panel-head p { margin: 0; line-height: 1.35; }
 .search-row { display: flex; gap: 8px; }
 .search-row input { border-radius: 12px; padding: 10px 12px; }
-.filter-btn .side-badge { position: absolute; top: -6px; right: -6px; }
-.filter-btn.on { border-color: var(--green); color: var(--green); background: var(--green-light); }
+.filter-btn {
+  position: relative; flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--border); background: #fff; border-radius: 12px; padding: 0 12px;
+  font: inherit; font-size: 0.9rem; font-weight: 500; cursor: pointer; color: var(--text);
+}
+.filter-btn:hover { background: var(--bg); }
+.filter-btn .side-badge { min-width: 18px; padding: 2px 5px; }
+.filter-btn.on { border-color: var(--green); color: var(--green-dark); background: var(--green-light); }
 .filter-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; }
 .filter-grid .check { grid-column: 1 / -1; margin: 0; }
 .segmented { display: grid; grid-template-columns: 1fr 1fr; background: var(--bg); border-radius: 12px; padding: 4px; }
@@ -360,12 +368,17 @@ details summary { cursor: pointer; margin: 6px 0; }
     position: fixed; left: 0; right: 0; height: auto;
     top: calc(var(--topbar-h) + env(safe-area-inset-top));
     bottom: calc(var(--bottomnav-h) + env(safe-area-inset-bottom));
+    display: block;
   }
+  .home-map { position: absolute; inset: 0; }
   .home-panel {
-    top: 10px; left: 10px; right: 10px; bottom: auto; width: auto; padding: 8px;
-    border-radius: 14px; gap: 8px; max-height: calc(100% - 20px);
+    position: absolute; z-index: 500; top: 10px; left: 10px; right: 10px; bottom: auto; padding: 8px;
+    border: 1px solid var(--border); border-radius: 14px; gap: 8px; max-height: calc(100% - 20px);
+    box-shadow: 0 6px 24px rgba(27, 94, 32, 0.18);
   }
-  .home-panel .segmented, .home-panel .panel-list { display: none; }
+  .home-panel .segmented, .home-panel .panel-list, .home-panel .panel-head { display: none; }
+  .home-panel.open .panel-head { display: block; }
+  .home .leaflet-top.leaflet-right { top: 64px; }
   .home-panel.open { bottom: 0; top: 0; left: 0; right: 0; max-height: none; border-radius: 0; border: 0; padding: 12px; }
   .home-panel.open .segmented { display: grid; }
   .home-panel.open .panel-list { display: block; padding-bottom: 70px; }

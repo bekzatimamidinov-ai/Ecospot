@@ -28,7 +28,7 @@ export function ProblemCard({ p }: { p: ProblemItem }) {
         <div className="muted small">{p.district.name} · {p.category.name} · {fmtDate(p.created_at)}</div>
         <div className="row-between">
           <StatusBadge status={p.status} />
-          <span className="small">👍 {p.supports_count}</span>
+          <span className="small muted" title="Сколько людей поддержали">👍 {p.supports_count}</span>
         </div>
         {!VERIFIED.includes(p.status) && <div className="unverified">Не проверено модератором</div>}
       </div>
