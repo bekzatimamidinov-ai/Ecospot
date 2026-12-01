@@ -56,7 +56,7 @@ export default function AuthPage() {
     <div className="auth-screen">
       <div className="auth-box">
         <div className="auth-brand">
-          <div className="auth-logo">🌿 EcoSpot</div>
+          <div className="auth-logo"><img src="/icon.svg" alt="" />EcoSpot</div>
           <p>Экологическая карта Бишкека: сообщайте о проблемах, участвуйте в уборках и поддерживайте мероприятия.</p>
         </div>
 

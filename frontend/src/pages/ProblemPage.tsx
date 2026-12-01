@@ -2,7 +2,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { ComplaintButton, ErrorText, StatusBadge } from "../components/common";
+import { ComplaintButton, ErrorText, LoginLink, StatusBadge } from "../components/common";
 import MapView from "../components/MapView";
 import { EVENT_STATUS, EVENT_TYPE, fmtDate, fmtDateTime, PRIORITY, PROBLEM_STATUS, VERIFIED } from "../labels";
 import { Comment, ProblemDetail } from "../types";
@@ -64,7 +64,7 @@ export default function ProblemPage() {
               <button className={p.supported_by_me ? "btn" : "btn btn-outline"} onClick={toggleSupport}>
                 👍 {p.supported_by_me ? "Вы поддержали" : "Поддержать"} · {p.supports_count}
               </button>
-            ) : <span>👍 {p.supports_count} поддержали · <Link to="/login">войдите</Link>, чтобы поддержать</span>}
+            ) : <span>👍 {p.supports_count} поддержали · <LoginLink>войдите</LoginLink>, чтобы поддержать</span>}
             {user && (user.role === "organizer" || user.role === "admin") && ["confirmed", "planned", "in_progress"].includes(p.status) && (
               <Link className="btn btn-outline" to={`/events/new?problem=${p.id}`}>+ Создать мероприятие</Link>
             )}
@@ -111,7 +111,7 @@ export default function ProblemPage() {
               <input className="grow" required value={text} onChange={(e) => setText(e.target.value)} placeholder="Ваш комментарий" />
               <button className="btn">Отправить</button>
             </form>
-          ) : <p className="small muted"><Link to="/login">Войдите</Link>, чтобы комментировать</p>}
+          ) : <p className="small muted"><LoginLink>Войдите</LoginLink>, чтобы комментировать</p>}
         </section>
       </div>
     </div>

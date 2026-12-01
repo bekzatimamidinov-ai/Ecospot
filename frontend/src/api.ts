@@ -1,4 +1,5 @@
 const TOKEN_KEY = "ecospot_token";
+export const UNAUTHORIZED_EVENT = "ecospot:unauthorized";
 
 export const tokenStore = {
   get: () => {
@@ -44,7 +45,10 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
   if (!res.ok) {
     let msg = "Ошибка запроса";
     if (data?.detail) msg = Array.isArray(data.detail) ? data.detail.map((d: { msg: string }) => d.msg).join("; ") : data.detail;
-    if (res.status === 401) tokenStore.set(null);
+    if (res.status === 401 && token) {
+      tokenStore.set(null);
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    }
     throw new ApiError(res.status, msg);
   }
   return data as T;

@@ -2,6 +2,8 @@ import { ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./auth";
 import Header from "./components/Header";
+import BottomNav from "./components/BottomNav";
+import { loginHref } from "./components/common";
 import Home from "./pages/Home";
 import AuthPage from "./pages/AuthPage";
 import ProblemPage from "./pages/ProblemPage";
@@ -21,10 +23,7 @@ import { Role } from "./types";
 
 const AUTH_PATHS = ["/login", "/register", "/forgot-password", "/reset-password"];
 
-function loginUrl(pathname: string, search: string) {
-  const next = pathname + search;
-  return next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`;
-}
+const loginUrl = (pathname: string, search: string) => loginHref(pathname + search);
 
 function Protected({ children, roles }: { children: ReactNode; roles?: Role[] }) {
   const { user, ready } = useAuth();
@@ -44,10 +43,13 @@ export default function App() {
   if (ready && !user && !guest && !onAuthPage) return <Navigate to={loginUrl(loc.pathname, loc.search)} replace />;
   if (!ready && !onAuthPage) return <div className="container">Загрузка…</div>;
 
+  // Стартовый экран входа показывается без шапки и панели разделов
+  const startScreen = onAuthPage && loc.pathname !== "/reset-password" && loc.pathname !== "/forgot-password";
+
   return (
-    <>
-      {!(onAuthPage && loc.pathname !== "/reset-password" && loc.pathname !== "/forgot-password") && <Header />}
-      <main>
+    <div className={startScreen ? undefined : "app-shell"}>
+      {!startScreen && <Header />}
+      <main className={startScreen ? undefined : "app-main"}>
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/login" element={<AuthPage />} />
@@ -69,6 +71,7 @@ export default function App() {
           <Route path="*" element={<div className="container"><h2>Страница не найдена</h2></div>} />
         </Routes>
       </main>
-    </>
+      {!startScreen && <BottomNav />}
+    </div>
   );
 }

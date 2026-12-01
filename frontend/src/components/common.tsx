@@ -1,8 +1,18 @@
-import { FormEvent, useState } from "react";
-import { Link } from "react-router-dom";
+import { FormEvent, ReactNode, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { api } from "../api";
 import { fmtDate, PROBLEM_STATUS, VERIFIED } from "../labels";
 import { ProblemItem } from "../types";
+
+/** Адрес входа с возвратом на страницу, откуда пришёл пользователь. */
+export function loginHref(next: string) {
+  return next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`;
+}
+
+export function LoginLink({ children, next }: { children: ReactNode; next?: string }) {
+  const loc = useLocation();
+  return <Link to={loginHref(next ?? loc.pathname + loc.search)}>{children}</Link>;
+}
 
 export function StatusBadge({ status }: { status: string }) {
   const s = PROBLEM_STATUS[status] ?? { label: status, color: "#999" };

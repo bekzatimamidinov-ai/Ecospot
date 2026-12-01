@@ -12,6 +12,17 @@ function Recenter({ center, zoom }: { center: [number, number]; zoom: number }) 
   return null;
 }
 
+/** Перерисовывает карту, когда меняется размер её контейнера (поворот экрана, панели). */
+function AutoResize() {
+  const map = useMap();
+  useEffect(() => {
+    const ro = new ResizeObserver(() => map.invalidateSize());
+    ro.observe(map.getContainer());
+    return () => ro.disconnect();
+  }, [map]);
+  return null;
+}
+
 function ClickHandler({ onClick }: { onClick: (lat: number, lng: number) => void }) {
   useMapEvents({ click: (e) => onClick(e.latlng.lat, e.latlng.lng) });
   return null;
@@ -36,6 +47,7 @@ export default function MapView({ problems = [], events = [], center = BISHKEK, 
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
       <Recenter center={center} zoom={zoom} />
+      <AutoResize />
       {onPick && <ClickHandler onClick={onPick} />}
       {problems.map((p) => (
         <CircleMarker key={`p${p.id}`} center={[p.lat, p.lng]} radius={9}

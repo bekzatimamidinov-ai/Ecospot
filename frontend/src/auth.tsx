@@ -1,10 +1,10 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
-import { api, tokenStore } from "./api";
+import { api, tokenStore, UNAUTHORIZED_EVENT } from "./api";
 import { Category, District, User } from "./types";
 
 interface Ctx {
   user: User | null;
-  /** Пользователь выбрал «Продолжить как гость» (на время сеанса браузера). */
+  /** Пользователь выбрал «Продолжить как гость» (запоминается до входа или выхода). */
   guest: boolean;
   ready: boolean;
   districts: District[];
@@ -20,10 +20,10 @@ const GUEST_KEY = "ecospot_guest";
 
 const guestStore = {
   get: () => {
-    try { return sessionStorage.getItem(GUEST_KEY) === "1"; } catch { return false; }
+    try { return localStorage.getItem(GUEST_KEY) === "1"; } catch { return false; }
   },
   set: (v: boolean) => {
-    try { v ? sessionStorage.setItem(GUEST_KEY, "1") : sessionStorage.removeItem(GUEST_KEY); } catch { /* ignore */ }
+    try { v ? localStorage.setItem(GUEST_KEY, "1") : localStorage.removeItem(GUEST_KEY); } catch { /* ignore */ }
   },
 };
 
@@ -42,6 +42,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (tokenStore.get()) {
       api<User>("/auth/me").then(setUser).catch(() => setUser(null)).finally(() => setReady(true));
     } else setReady(true);
+  }, []);
+
+  // Сессия истекла (сервер ответил 401) — показываем пользователя как вышедшего
+  useEffect(() => {
+    const onUnauthorized = () => setUser(null);
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
   }, []);
 
   const handle = (r: { access_token: string; user: User }) => {

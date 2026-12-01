@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { ComplaintButton, ErrorText } from "../components/common";
+import { ComplaintButton, ErrorText, LoginLink } from "../components/common";
 import { EventPhotos, FinancePanel, FundingBlock } from "../components/EventFinance";
 import MapView from "../components/MapView";
 import { EVENT_STATUS, EVENT_TYPE, fmtDate, fmtDateTime, money } from "../labels";
@@ -85,7 +85,7 @@ export default function EventPage() {
                   {e.participants_count >= e.max_participants ? "Мест нет" : "Записаться волонтёром"}
                 </button>
           )}
-          {!user && <p><Link to="/login">Войдите</Link>, чтобы записаться</p>}
+          {!user && <p><LoginLink>Войдите</LoginLink>, чтобы записаться</p>}
           <ErrorText error={error} />
 
           {isOrganizer && actions.length > 0 && (
