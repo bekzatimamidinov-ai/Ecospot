@@ -20,7 +20,7 @@ export default function Profile() {
   const [subC, setSubC] = useState<number[]>([]);
   const [saved, setSaved] = useState(false);
   const [subError, setSubError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>(user?.role === "executor" ? "works" : user?.role === "sponsor" ? "donations" : "problems");
+  const [tab, setTab] = useState<Tab>(user?.role === "executor" ? "works" : "problems");
 
   const loadPayouts = () => api<Payout[]>("/payouts/mine").then(setPayouts).catch(() => {});
   useEffect(() => {
@@ -54,18 +54,26 @@ export default function Profile() {
     ["events", `Мероприятия (${events.length + organized.length})`, true],
     ["donations", `Взносы (${donations.length})`, true],
     ["works", `Мои работы (${payouts.length})`, user.role === "executor" || payouts.length > 0],
-    ["settings", "Настройки", true],
+    ["settings", "Настройки и подписки", true],
   ];
 
   return (
     <div className="container">
       <h2>Личный кабинет</h2>
-      <div className="grid-2">
-        <div className="card">
+      <div className="card profile-head">
+        <div className="avatar avatar-lg">{user.name.trim().charAt(0).toUpperCase()}</div>
+        <div>
           <h3>{user.name}</h3>
           <p className="small">{user.email}{user.phone && <> · {user.phone}</>}<br />Роль: <b>{ROLE[user.role]}</b><br />На платформе с {fmtDate(user.created_at)}</p>
           {donations.length > 0 && <p className="small">Вы поддержали мероприятия на сумму <b>{money(confirmedSum)}</b></p>}
         </div>
+      </div>
+      <div className="tabs scroll">
+        {tabs.filter(([, , show]) => show).map(([k, label]) => (
+          <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>{label}</button>
+        ))}
+      </div>
+      {tab === "settings" && (
         <div className="card">
           <h3>Подписки на уведомления</h3>
           <p className="small muted">Вы будете получать уведомления о новых сообщениях в выбранных районах и категориях.</p>
@@ -84,13 +92,7 @@ export default function Profile() {
           <button className="btn btn-sm" onClick={save}>Сохранить</button> {saved && <span className="small">✔ Сохранено</span>}
           <ErrorText error={subError} />
         </div>
-      </div>
-
-      <div className="tabs">
-        {tabs.filter(([, , show]) => show).map(([k, label]) => (
-          <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>{label}</button>
-        ))}
-      </div>
+      )}
       {tab === "problems" && <div className="cards">{mine.map((p) => <ProblemCard key={p.id} p={p} />)}{mine.length === 0 && <p className="muted">Вы ещё не сообщали о проблемах</p>}</div>}
       {tab === "supported" && <div className="cards">{supported.map((p) => <ProblemCard key={p.id} p={p} />)}{supported.length === 0 && <p className="muted">Вы ещё не поддержали ни одну проблему</p>}</div>}
       {tab === "events" && (

@@ -95,3 +95,11 @@ def test_список_согласований(client, auth):
     e = client.post("/api/events", json=body, headers=auth(ORGANIZER)).json()
     a = client.get("/api/admin/approvals", headers=auth(ADMIN)).json()
     assert [x["id"] for x in a["events"]] == [e["id"]]
+
+
+def test_отдельной_роли_спонсора_нет_взносы_делает_любой(client, auth):
+    uid = client.get("/api/auth/me", headers=auth(USER)).json()["id"]
+    r = client.put(f"/api/admin/users/{uid}/role", json={"role": "sponsor", "district_ids": []}, headers=auth(ADMIN))
+    assert r.status_code == 400
+    # демо-аккаунт, делавший взносы, — обычный пользователь
+    assert client.get("/api/auth/me", headers=auth("sponsor@ecospot.kg")).json()["role"] == "user"

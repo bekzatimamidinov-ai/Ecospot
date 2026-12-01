@@ -32,7 +32,6 @@ export const ROLE: Record<string, string> = {
   organizer: "Организатор",
   moderator: "Модератор района",
   admin: "Администратор",
-  sponsor: "Спонсор",
   executor: "Исполнитель",
 };
 

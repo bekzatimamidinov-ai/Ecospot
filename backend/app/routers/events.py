@@ -46,6 +46,10 @@ def to_out(db: Session, e: Event, user: User | None) -> EventOut:
     out.participants_count = active_count(db, e.id)
     if e.type == "funded":
         out.collected = float(finance.collected(db, e.id))
+    now = datetime.now(timezone.utc)
+    out.is_past = e.starts_at <= now and e.status in REGISTRATION_OPEN
+    out.fundraising_expired = (e.status == "fundraising" and e.fundraising_deadline is not None
+                               and e.fundraising_deadline < now.date())
     if user:
         out.registered_by_me = db.scalar(select(EventParticipant).where(
             EventParticipant.event_id == e.id, EventParticipant.user_id == user.id,
@@ -200,6 +204,10 @@ def register(eid: int, db: Session = Depends(get_db), user: User = Depends(get_c
     e = get_event(db, eid)
     if e.status not in REGISTRATION_OPEN:
         raise HTTPException(400, "Регистрация на это мероприятие закрыта")
+    if e.starts_at <= datetime.now(timezone.utc):
+        raise HTTPException(400, "Мероприятие уже началось — запись закрыта")
+    if user.id == e.organizer_id:
+        raise HTTPException(400, "Организатор не записывается на своё мероприятие — он уже его ведёт")
     rec = db.scalar(select(EventParticipant).where(EventParticipant.event_id == eid, EventParticipant.user_id == user.id))
     if rec and rec.status != "cancelled":
         raise HTTPException(400, "Вы уже записаны")
@@ -248,7 +256,9 @@ def update_event(eid: int, data: EventIn, db: Session = Depends(get_db), user: U
     if e.status in ("completed", "cancelled"):
         raise HTTPException(400, "Завершённое или отменённое мероприятие изменить нельзя")
     changed = e.starts_at != data.starts_at or e.address != data.address
-    check_dates(data.model_copy(update={"type": e.type}), check_start=e.starts_at != data.starts_at)
+    deadline_changed = data.fundraising_deadline is not None and data.fundraising_deadline != e.fundraising_deadline
+    check_dates(data.model_copy(update={"type": e.type, "fundraising_deadline": data.fundraising_deadline if deadline_changed else None}),
+                check_start=e.starts_at != data.starts_at)
     registered = sum(1 for p in e.participants if p.status != "cancelled")
     if data.max_participants < registered:
         raise HTTPException(400, f"Уже записано {registered} участников — лимит не может быть меньше")
@@ -261,6 +271,8 @@ def update_event(eid: int, data: EventIn, db: Session = Depends(get_db), user: U
         e.estimate = [EstimateItem(kind=i.kind, title=i.title, planned_amount=i.amount) for i in data.estimate]
         e.goal_amount = sum(i.amount for i in data.estimate)
         e.fundraising_deadline = data.fundraising_deadline or e.fundraising_deadline
+    elif e.type == "funded" and e.status == "fundraising" and deadline_changed:
+        e.fundraising_deadline = data.fundraising_deadline  # продление сбора
     if changed:
         notify(db, participant_ids(e) + sponsor_ids(db, e.id), "event_changed", f"Изменения в мероприятии «{e.title}»",
                f"Новая дата: {e.starts_at:%d.%m.%Y %H:%M}. Место: {e.address}", f"/events/{e.id}")

@@ -259,3 +259,22 @@ def test_срок_сбора_не_позже_дня_мероприятия(clien
         "address": "парк", "starts_at": "2030-06-01T10:00:00+06:00", "estimate": ESTIMATE,
         "fundraising_deadline": "2030-07-01"}, headers=auth(ORGANIZER))
     assert r.status_code == 400
+
+
+def test_истёкший_сбор_скрыт_из_каталога_и_его_можно_продлить(client, auth):
+    from datetime import date, timedelta
+    from app.db import SessionLocal
+    from app.models import Event
+    e = approved_event(client, auth)
+    with SessionLocal() as db:  # срок сбора истёк вчера
+        db.get(Event, e["id"]).fundraising_deadline = date.today() - timedelta(days=1)
+        db.commit()
+    assert client.get(f"/api/events/{e['id']}").json()["fundraising_expired"] is True
+    assert e["id"] not in [x["id"] for x in client.get("/api/funding/events").json()]
+    assert e["id"] in [x["id"] for x in client.get("/api/funding/events", params={"all": True}).json()]
+    # организатор продлевает срок — сбор снова открыт
+    body = {"title": e["title"], "description": e["description"], "problem_id": CONFIRMED_PROBLEM_ID, "type": "funded",
+            "address": e["address"], "starts_at": e["starts_at"], "max_participants": e["max_participants"],
+            "fundraising_deadline": "2030-05-25"}
+    r = client.patch(f"/api/events/{e['id']}", json=body, headers=auth(ORGANIZER))
+    assert r.status_code == 200 and r.json()["fundraising_expired"] is False

@@ -115,3 +115,22 @@ def test_лимит_участников_не_меньше_уже_записан
     body = {"title": e["title"], "description": e["description"], "problem_id": CONFIRMED_PROBLEM_ID, "type": "volunteer",
             "address": e["address"], "starts_at": e["starts_at"], "max_participants": 1}
     assert client.patch(f"/api/events/{e['id']}", json=body, headers=auth(ORGANIZER)).status_code == 400
+
+
+def test_организатор_не_записывается_на_своё_мероприятие(client, auth):
+    e = make_event(client, auth(ORGANIZER)).json()
+    r = client.post(f"/api/events/{e['id']}/register", headers=auth(ORGANIZER))
+    assert r.status_code == 400
+
+
+def test_на_прошедшее_мероприятие_записаться_нельзя(client, auth):
+    from datetime import datetime, timedelta, timezone
+    from app.db import SessionLocal
+    from app.models import Event
+    e = make_event(client, auth(ORGANIZER)).json()
+    with SessionLocal() as db:  # «переносим» мероприятие в прошлое
+        db.get(Event, e["id"]).starts_at = datetime.now(timezone.utc) - timedelta(days=1)
+        db.commit()
+    assert client.get(f"/api/events/{e['id']}").json()["is_past"] is True
+    r = client.post(f"/api/events/{e['id']}/register", headers=auth(USER))
+    assert r.status_code == 400 and "началось" in r.json()["detail"]

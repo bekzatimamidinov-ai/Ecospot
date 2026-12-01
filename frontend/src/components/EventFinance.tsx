@@ -43,7 +43,8 @@ export function FundingBlock({ e, onChange }: { e: EventItem; onChange: () => vo
         <div><span className="muted">Срок сбора</span><b>{f.deadline ? `до ${fmtDate(f.deadline)}` : "—"}</b></div>
         <div><span className="muted">Собрано</span><b>{f.percent}%</b></div>
       </div>
-      {f.status === "fundraising" && (user ? (
+      {e.fundraising_expired && <p className="alert warn small">Срок сбора истёк — новые взносы не принимаются.</p>}
+      {f.status === "fundraising" && !e.fundraising_expired && (user ? (
         <form className="row gap wrap" onSubmit={donate}>
           <input type="number" min={1} step="0.01" required value={amount} onChange={(x) => setAmount(x.target.value)} style={{ width: 140 }} />
           <label className="check"><input type="checkbox" checked={anonymous} onChange={(x) => setAnonymous(x.target.checked)} />Анонимно</label>

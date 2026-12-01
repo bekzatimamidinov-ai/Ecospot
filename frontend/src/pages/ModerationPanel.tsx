@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { ErrorText, StatusBadge } from "../components/common";
+import { AuthorTrust, ErrorText, StatusBadge } from "../components/common";
 import { useDialog } from "../components/dialog";
 import { PRIORITY } from "../labels";
 import { ProblemDetail, ProblemItem } from "../types";
@@ -38,9 +38,24 @@ export default function ModerationPanel({ problem, onDone }: { problem: ProblemD
     api<ProblemItem[]>(`/problems/${problem.id}/similar`).then(setSimilar).catch(() => {});
   }, [problem.id]);
 
+  const noPhoto = problem.photos.length === 0;
+
+  // Фото с места (после выезда) — модератор добавляет его сам
+  const uploadPhotos = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setError(null);
+    const fd = new FormData();
+    Array.from(files).forEach((f) => fd.append("files", f));
+    try {
+      await api(`/problems/${problem.id}/photos`, { method: "POST", form: fd });
+      onDone();
+    } catch (e) { setError(`Фото не загрузилось: ${(e as Error).message}`); }
+  };
+
   const c = COMMENT[action];
   const submit = async () => {
     setError(null);
+    if (action === "confirm" && noPhoto) return setError("Без фотографии подтвердить нельзя: запросите фото у автора или добавьте своё после проверки на месте");
     if (c.required && !comment.trim()) return setError(`Заполните поле «${c.label}»`);
     if (action === "duplicate" && !duplicateOf) return setError("Выберите исходное сообщение из похожих или укажите его номер");
     if (action === "reject" && !(await dialog.confirm({
@@ -65,8 +80,21 @@ export default function ModerationPanel({ problem, onDone }: { problem: ProblemD
     <section className="card moderation">
       <h3>🛡 Проверка сообщения</h3>
       <p className="small muted">
-        Сверьте точку на карте с адресом, посмотрите фото ({problem.photos.length} шт.) и описание, проверьте похожие сообщения рядом.
+        Сверьте точку на карте с адресом, посмотрите фото и описание, проверьте похожие сообщения рядом.
       </p>
+      <div className="queue-meta small">
+        {problem.author_stats && <AuthorTrust name={problem.author.name} stats={problem.author_stats} />}
+        <span className="muted" title="Другие жители подтвердили, что видели проблему">👍 поддержали: {problem.supports_count}</span>
+        <span className={noPhoto ? "warn-text" : "muted"}>📷 {noPhoto ? "без фото" : `фото: ${problem.photos.length}`}</span>
+      </div>
+      {noPhoto && (
+        <p className="alert warn small">
+          Без фотографии сообщение нельзя подтвердить. Запросите фото у автора или проверьте на месте и добавьте своё.
+        </p>
+      )}
+      <label className="small">📷 Добавить фото с места проверки
+        <input type="file" accept="image/*" multiple onChange={(e) => { uploadPhotos(e.target.files); e.target.value = ""; }} />
+      </label>
       <div className="small">
         <b>Похожие сообщения в радиусе ~300 м: </b>
         {similar.length === 0 ? <span className="muted">не найдены</span> : (

@@ -107,20 +107,22 @@ function UserRow({ u, onSaved }: { u: User; onSaved: () => void }) {
 
   return (
     <tr className={u.is_active ? "" : "blocked"}>
-      <td>{u.id}</td><td>{u.name}{error && <div className="small" style={{ color: "var(--danger)" }}>{error}</div>}</td><td className="small">{u.email}</td>
-      <td>
+      <td data-label="ID" className="st-id">{u.id}</td>
+      <td data-label="Имя" className="st-title">{u.name}{error && <div className="small" style={{ color: "var(--danger)" }}>{error}</div>}</td>
+      <td data-label="Почта" className="small">{u.email}</td>
+      <td data-label="Роль">
         <select value={role} onChange={(e) => setRole(e.target.value as User["role"])}>
           {Object.entries(ROLE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
       </td>
-      <td>
+      <td data-label="Районы">
         {role === "moderator" ? districts.map((d) => (
           <label key={d.id} className="check small">
             <input type="checkbox" checked={ds.includes(d.id)} onChange={() => setDs(ds.includes(d.id) ? ds.filter((x) => x !== d.id) : [...ds, d.id])} />{d.name}
           </label>
         )) : <span className="muted small">—</span>}
       </td>
-      <td className="nowrap">
+      <td className="nowrap st-actions">
         {dirty && <button className="btn btn-sm" onClick={() => run(() => api(`/admin/users/${u.id}/role`, { method: "PUT", body: { role, district_ids: ds } }))}>Сохранить</button>}{" "}
         <button className={u.is_active ? "btn btn-sm btn-outline" : "btn btn-sm"}
           onClick={async () => {
@@ -143,7 +145,7 @@ function Users() {
     <>
       <input placeholder="Поиск по имени или почте" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 360, marginBottom: 10 }} />
       <div className="table-wrap">
-        <table className="table">
+        <table className="table stack-table">
           <thead><tr><th>ID</th><th>Имя</th><th>Почта</th><th>Роль</th><th>Районы модератора</th><th></th></tr></thead>
           <tbody>{users.map((u) => <UserRow key={`${u.id}-${u.role}-${u.is_active}-${u.district_ids.join()}`} u={u} onSaved={load} />)}</tbody>
         </table>

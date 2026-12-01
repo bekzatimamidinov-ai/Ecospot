@@ -126,6 +126,14 @@ class CommentIn(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
 
 
+class AuthorStats(BaseModel):
+    """Сколько сообщений автора уже проверено — модератору видно, насколько ему можно доверять."""
+    total: int = 0
+    confirmed: int = 0   # подтверждены (в т. ч. уже в работе или устранены)
+    rejected: int = 0    # отклонены
+    duplicate: int = 0
+
+
 class ShortEvent(ORM):
     id: int
     title: str
@@ -142,11 +150,19 @@ class ProblemDetail(ProblemListItem):
     supported_by_me: bool = False
     history: list[HistoryOut] = []
     events: list[ShortEvent] = []
+    author_stats: AuthorStats | None = None  # только для модератора
 
     @field_validator("photos", mode="before")
     @classmethod
     def _photo_urls(cls, v):
         return [x if isinstance(x, str) else x.url for x in v or []]
+
+
+class ModerationItem(ProblemListItem):
+    """Элемент очереди модератора: плюс автор, его статистика и число фото."""
+    author: ShortUser
+    author_stats: AuthorStats
+    photos_count: int = 0
 
 
 class ModerationIn(BaseModel):
@@ -225,6 +241,10 @@ class EventOut(ORM):
     fundraising_deadline: date | None = None
     review_comment: str | None = None
     collected: float = 0
+    # дата мероприятия уже наступила — запись закрыта, ждём завершения и отчёта
+    is_past: bool = False
+    # срок сбора средств истёк, а сбор не закрыт
+    fundraising_expired: bool = False
     photos: list[EventPhotoOut] = []
 
 

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .db import Base
 
 # --- Справочники статусов (раздел 8 ТЗ) ---
-ROLES = ("user", "organizer", "moderator", "admin", "sponsor", "executor")
+ROLES = ("user", "organizer", "moderator", "admin", "executor")  # взносы может делать любой пользователь
 PROBLEM_STATUSES = (
     "pending",       # Ожидает проверки
     "extra_check",   # На дополнительной проверке (на месте)

@@ -40,7 +40,8 @@ export default function Funding() {
                 <span><b>{money(e.collected)}</b> из {money(e.goal_amount)}</span>
                 <span>{pct}%</span>
               </div>
-              {e.fundraising_deadline && <div className="small muted">Сбор до {fmtDate(e.fundraising_deadline)}</div>}
+              {e.fundraising_expired ? <div className="small" style={{ color: "var(--danger)" }}>Срок сбора истёк {e.fundraising_deadline && fmtDate(e.fundraising_deadline)}</div>
+                : e.fundraising_deadline && <div className="small muted">Сбор до {fmtDate(e.fundraising_deadline)}</div>}
             </Link>
           );
         })}

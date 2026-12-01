@@ -7,7 +7,7 @@ import { useDialog } from "../components/dialog";
 import { EventPhotos, FinancePanel, FundingBlock } from "../components/EventFinance";
 import MapView from "../components/MapView";
 import { EVENT_STATUS, EVENT_TYPE, fmtDate, fmtDateTime, money } from "../labels";
-import { EventItem, Participant } from "../types";
+import { EventItem, Participant, Payout } from "../types";
 
 const NEXT: Record<string, Record<string, { status: string; label: string }[]>> = {
   volunteer: {
@@ -40,10 +40,19 @@ export default function EventPage() {
   }, [id]);
   useEffect(load, [load]);
 
+  // Исполнитель может загружать фото только к мероприятию, на которое он назначен
+  const [assigned, setAssigned] = useState(false);
+  useEffect(() => {
+    if (user?.role !== "executor") return setAssigned(false);
+    api<Payout[]>("/payouts/mine").then((ps) => setAssigned(ps.some((p) => String(p.event_id) === id))).catch(() => {});
+  }, [user, id]);
+
   if (!e) return <div className="container">{error ? <ErrorText error={error} /> : "Загрузка…"}</div>;
 
   const isOrganizer = !!user && (user.id === e.organizer.id || user.role === "admin");
   const funded = e.type === "funded";
+  // запись открыта: подходящий статус, дата не прошла, и это не организатор
+  const canRegister = ["planned", "fundraising", "funded"].includes(e.status) && !e.is_past && user?.id !== e.organizer.id;
   const actions = NEXT[e.type]?.[e.status] ?? [];
   const needsReport = actions.some((a) => a.status === "completed" || a.status === "awaiting_review");
 
@@ -91,14 +100,29 @@ export default function EventPage() {
           {!funded && <p className="small muted">Волонтёрское мероприятие: труд участников не оплачивается.</p>}
           {e.result_report && <div className="card"><h4>Отчёт о результате</h4><p>{e.result_report}</p>{e.completed_at && <span className="small muted">Завершено {fmtDateTime(e.completed_at)}</span>}</div>}
 
-          {user && ["planned", "fundraising", "funded"].includes(e.status) && (
+          {e.is_past && (
+            <p className="alert warn">
+              Дата мероприятия прошла — запись закрыта.
+              {isOrganizer && " Отметьте участников и завершите мероприятие с отчётом о результате."}
+            </p>
+          )}
+          {e.fundraising_expired && (
+            <p className="alert warn">
+              Срок сбора средств истёк — собрано {money(e.collected)} из {money(e.goal_amount)}.
+              {isOrganizer && <> <Link to={`/events/${e.id}/edit`}>Продлите срок</Link> или отмените мероприятие — взносы вернутся спонсорам.</>}
+            </p>
+          )}
+          {funded && canRegister && (
+            <p className="small muted">Основные работы выполняет оплачиваемый исполнитель. Волонтёры могут записаться, чтобы помочь на месте.</p>
+          )}
+          {user && canRegister && (
             e.registered_by_me
               ? <button className="btn btn-outline" onClick={() => call(`/events/${e.id}/cancel`)}>Отменить участие</button>
               : <button className="btn" disabled={e.participants_count >= e.max_participants} onClick={() => call(`/events/${e.id}/register`)}>
-                  {e.participants_count >= e.max_participants ? "Мест нет" : "Записаться волонтёром"}
+                  {e.participants_count >= e.max_participants ? "Мест нет" : funded ? "Записаться помогать" : "Записаться волонтёром"}
                 </button>
           )}
-          {!user && <p><LoginLink>Войдите</LoginLink>, чтобы записаться</p>}
+          {!user && canRegister && <p><LoginLink>Войдите</LoginLink>, чтобы записаться</p>}
           <ErrorText error={error} />
 
           {isOrganizer && actions.length > 0 && (
@@ -152,7 +176,7 @@ export default function EventPage() {
           </ul>
         </div>
       </div>
-      <EventPhotos e={e} canUpload={isOrganizer || user?.role === "executor"} onChange={load} />
+      <EventPhotos e={e} canUpload={isOrganizer || assigned} onChange={load} />
       {funded && <FinancePanel e={e} isOrganizer={isOrganizer} onChange={load} />}
     </div>
   );

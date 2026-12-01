@@ -13,7 +13,7 @@ from ..models import (
 )
 from ..notify import notify_moderation_result, notify_new_problem, notify_problem_updated
 from ..schemas import (
-    CommentIn, CommentOut, ModerationIn, ProblemDetail, ProblemIn, ProblemListItem,
+    AuthorStats, CommentIn, CommentOut, ModerationIn, ModerationItem, ProblemDetail, ProblemIn, ProblemListItem,
 )
 from ..security import get_current_user, get_current_user_optional, require_roles
 
@@ -32,6 +32,23 @@ def nearest_district(db: Session, lat: float, lng: float) -> District:
 
 def supports_count(db: Session, pid: int) -> int:
     return db.scalar(select(func.count()).select_from(ProblemSupport).where(ProblemSupport.problem_id == pid)) or 0
+
+
+CONFIRMED_LIKE = ("confirmed", "planned", "in_progress", "resolved")
+
+
+def author_stats(db: Session, author_id: int, exclude_id: int | None = None) -> AuthorStats:
+    """Итоги проверки прошлых сообщений автора (текущее сообщение не считается)."""
+    stmt = select(Problem.status, func.count()).where(Problem.author_id == author_id)
+    if exclude_id:
+        stmt = stmt.where(Problem.id != exclude_id)
+    by = dict(db.execute(stmt.group_by(Problem.status)).all())
+    return AuthorStats(
+        total=sum(by.values()),
+        confirmed=sum(by.get(s, 0) for s in CONFIRMED_LIKE),
+        rejected=by.get("rejected", 0),
+        duplicate=by.get("duplicate", 0),
+    )
 
 
 def to_list_item(db: Session, p: Problem) -> ProblemListItem:
@@ -144,6 +161,8 @@ def detail(pid: int, db: Session = Depends(get_db), user: User | None = Depends(
         d.moderator_comment = last.comment if last else None
     if user:
         d.supported_by_me = db.get(ProblemSupport, (user.id, p.id)) is not None
+    if can_moderate(user, p):
+        d.author_stats = author_stats(db, p.author_id, exclude_id=p.id)
     return d
 
 
@@ -220,12 +239,21 @@ def add_comment(pid: int, data: CommentIn, db: Session = Depends(get_db), user: 
 
 # ---------------- Модерация (FR-05, UC-02) ----------------
 
-@router.get("/moderation/queue", response_model=list[ProblemListItem], tags=["Модерация"])
+@router.get("/moderation/queue", response_model=list[ModerationItem], tags=["Модерация"])
 def moderation_queue(db: Session = Depends(get_db), user: User = Depends(require_roles("moderator", "admin"))):
     stmt = select(Problem).where(Problem.status.in_(ON_CHECK))
     if user.role != "admin":
         stmt = stmt.where(Problem.district_id.in_([d.id for d in user.districts] or [-1]))
-    return [to_list_item(db, p) for p in db.scalars(stmt.order_by(Problem.created_at)).all()]
+    items = []
+    for p in db.scalars(stmt.order_by(Problem.created_at)).all():
+        item = ModerationItem.model_validate({
+            **to_list_item(db, p).model_dump(),
+            "author": p.author,
+            "author_stats": author_stats(db, p.author_id, exclude_id=p.id),
+            "photos_count": len(p.photos),
+        })
+        items.append(item)
+    return items
 
 
 @router.get("/{pid}/similar", response_model=list[ProblemListItem], tags=["Модерация"])
@@ -258,6 +286,8 @@ def moderate(pid: int, data: ModerationIn, db: Session = Depends(get_db),
         raise HTTPException(400, "Укажите причину отклонения")
     if data.action == "request_info" and not comment:
         raise HTTPException(400, "Напишите, какие сведения нужны от автора")
+    if data.action == "confirm" and not p.photos:
+        raise HTTPException(400, "Без фотографии подтвердить нельзя — запросите фото у автора или проверьте на месте")
     if data.action == "confirm" and data.priority:
         p.priority = data.priority
     if data.action == "duplicate":

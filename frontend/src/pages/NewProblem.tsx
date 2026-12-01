@@ -48,6 +48,7 @@ export default function NewProblem() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!point) return setError("Отметьте место проблемы на карте — нажмите на нужную точку");
+    if (!files?.length && !orig?.photos.length) return setError("Добавьте хотя бы одно фото — без него модератор не сможет подтвердить проблему");
     setBusy(true);
     setError(null);
     let p: ProblemDetail;
@@ -125,7 +126,7 @@ export default function NewProblem() {
         {orig && orig.photos.length > 0 && (
           <div className="photos">{orig.photos.map((u) => <img key={u} src={u} alt="" />)}</div>
         )}
-        <label>{orig?.photos.length ? "Добавить ещё фото" : "Фото помогут модератору быстрее проверить сообщение"} <span className="muted">(JPG/PNG/WebP, до 10)</span>
+        <label>{orig?.photos.length ? "Добавить ещё фото" : <>Хотя бы одно фото — <b>обязательно</b>: по нему модератор проверит, что проблема реальна</>} <span className="muted">(JPG/PNG/WebP, до 10)</span>
           <input type="file" accept="image/*" multiple onChange={(e) => setFiles(e.target.files)} />
         </label>
 

@@ -124,3 +124,36 @@ def test_чужое_или_проверенное_сообщение_измен�
     assert client.put(f"/api/problems/{p['id']}", json=body, headers=auth(MOD_LENINSKY)).status_code == 403
     moderate(client, auth(MOD_LENINSKY), p["id"], "confirm")
     assert client.put(f"/api/problems/{p['id']}", json=body, headers=auth(USER)).status_code == 400
+
+
+def test_без_фото_подтвердить_нельзя(client, auth, new_problem):
+    p = new_problem(photo=False)
+    r = moderate(client, auth(MOD_LENINSKY), p["id"], "confirm")
+    assert r.status_code == 400 and "фото" in r.json()["detail"]
+    # запросить фото у автора при этом можно
+    assert moderate(client, auth(MOD_LENINSKY), p["id"], "request_info", comment="Пришлите фото").status_code == 200
+
+
+def test_модератор_видит_статистику_автора(client, auth, new_problem):
+    def stats(pid):
+        q = client.get("/api/problems/moderation/queue", headers=auth(MOD_LENINSKY)).json()
+        return next(x for x in q if x["id"] == pid)
+
+    fresh = new_problem(title="Новое сообщение")
+    before = stats(fresh["id"])["author_stats"]
+    good = new_problem()
+    bad = new_problem(title="Ложное сообщение")
+    moderate(client, auth(MOD_LENINSKY), good["id"], "confirm")
+    moderate(client, auth(MOD_LENINSKY), bad["id"], "reject", comment="Не подтвердилось")
+
+    item = stats(fresh["id"])
+    after = item["author_stats"]
+    assert item["photos_count"] == 1 and item["author"]["name"]
+    assert after["confirmed"] == before["confirmed"] + 1
+    assert after["rejected"] == before["rejected"] + 1
+    assert after["total"] == before["total"] + 2  # само проверяемое сообщение не считается
+
+    detail = client.get(f"/api/problems/{fresh['id']}", headers=auth(MOD_LENINSKY)).json()
+    assert detail["author_stats"] == after
+    # обычным пользователям статистика не показывается
+    assert client.get(f"/api/problems/{fresh['id']}", headers=auth(USER)).json()["author_stats"] is None

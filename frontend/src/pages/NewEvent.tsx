@@ -65,6 +65,8 @@ export default function NewEvent() {
 
   // смету и срок сбора можно менять только до утверждения администратором
   const estimateEditable = !editing || orig?.status === "draft";
+  // во время сбора срок можно продлить
+  const canExtend = editing && orig?.status === "fundraising";
   const today = new Date().toISOString().slice(0, 10);
 
   const submit = async (e: FormEvent) => {
@@ -73,7 +75,7 @@ export default function NewEvent() {
     const funded = type === "funded";
     if (new Date(startsAt) <= new Date() && (!editing || toLocalInput(orig!.starts_at) !== startsAt))
       return setError("Дата и время мероприятия должны быть в будущем");
-    if (funded && estimateEditable && deadline && deadline > startsAt.slice(0, 10))
+    if (funded && (estimateEditable || canExtend) && deadline && deadline > startsAt.slice(0, 10))
       return setError("Сбор средств должен закончиться не позже дня мероприятия");
     setBusy(true);
     try {
@@ -135,7 +137,12 @@ export default function NewEvent() {
           <label>Планируемый результат<input value={result} onChange={(e) => setResult(e.target.value)} /></label>
 
           {type === "funded" && !estimateEditable && (
-            <p className="small muted">Смета уже утверждена администратором — её и срок сбора изменить нельзя.</p>
+            <p className="small muted">Смета уже утверждена администратором — её изменить нельзя.</p>
+          )}
+          {type === "funded" && canExtend && (
+            <label>Срок сбора средств (можно продлить)
+              <input type="date" required min={today} max={startsAt ? startsAt.slice(0, 10) : undefined} value={deadline} onChange={(e) => setDeadline(e.target.value)} />
+            </label>
           )}
           {type === "funded" && estimateEditable && (
             <fieldset className="estimate">

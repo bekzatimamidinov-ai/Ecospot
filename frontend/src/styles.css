@@ -437,3 +437,40 @@ details summary { cursor: pointer; margin: 6px 0; }
 .decision-opt.active { border-color: var(--green); background: var(--green-light); }
 .decision-opt.reject.active { border-color: var(--danger); background: #ffebee; }
 .moderation .form { max-width: 560px; }
+
+/* ---------- Профиль ---------- */
+.profile-head { display: flex; gap: 14px; align-items: center; }
+.profile-head h3 { margin: 0 0 4px; }
+.profile-head p { margin: 0; }
+.avatar-lg { width: 56px; height: 56px; font-size: 1.4rem; }
+.tabs.scroll { overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+.tabs.scroll::-webkit-scrollbar { display: none; }
+.tabs.scroll button { flex-shrink: 0; }
+
+/* ---------- Таблицы-карточки на телефоне (админка → пользователи) ---------- */
+@media (max-width: 900px) {
+  .stack-table, .stack-table tbody { display: block; background: none; }
+  .stack-table thead { display: none; }
+  .stack-table tr {
+    display: grid; grid-template-columns: 1fr; gap: 6px; margin-bottom: 10px; padding: 12px 14px;
+    background: #fff; border: 1px solid var(--border); border-radius: var(--radius);
+  }
+  .stack-table tr.blocked { background: #fafafa; }
+  .stack-table td { display: block; padding: 0; border: 0; }
+  .stack-table td[data-label]::before {
+    content: attr(data-label); display: block; font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em;
+  }
+  .stack-table td.st-id { display: none; }
+  .stack-table td.st-title { font-weight: 700; font-size: 1rem; }
+  .stack-table td.st-title::before { display: none; }
+  .stack-table td.st-actions { white-space: normal; display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+}
+
+/* Очередь модератора: автор, фото, поддержки */
+.queue-item { margin-bottom: 12px; }
+.queue-item .pcard { margin-bottom: 4px; }
+.queue-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 2px 4px 6px; }
+.trust { color: var(--muted); }
+.trust.good { color: #2e7d32; }
+.trust.bad { color: var(--danger); font-weight: 600; }
+.warn-text { color: #8d6e00; font-weight: 600; }

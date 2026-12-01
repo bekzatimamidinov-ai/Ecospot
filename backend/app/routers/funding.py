@@ -51,7 +51,9 @@ def funding_catalog(db: Session = Depends(get_db), user: User | None = Depends(g
     """Каталог мероприятий, которым требуется финансовая поддержка."""
     statuses = ("fundraising", "funded", "in_progress", "awaiting_review", "completed") if all else FUNDING_OPEN
     rows = db.scalars(select(Event).where(Event.type == "funded", Event.status.in_(statuses)).order_by(Event.fundraising_deadline)).all()
-    return [to_out(db, e, user) for e in rows]
+    out = [to_out(db, e, user) for e in rows]
+    # в списке «Идёт сбор» не показываем сборы с истёкшим сроком — поддержать их уже нельзя
+    return out if all else [e for e in out if not e.fundraising_expired]
 
 
 @router.get("/events/{eid}/funding", response_model=FundingOut)

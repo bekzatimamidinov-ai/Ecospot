@@ -52,7 +52,7 @@ EcoSpot/
 │   │   ├── backup.py       резервное копирование БД
 │   │   ├── seed.py         создание таблиц + демо-данные
 │   │   └── routers/        auth, problems, events, funding, notifications, admin, common
-│   ├── tests/              101 автотест (pytest)
+│   ├── tests/              107 автотестов (pytest)
 │   └── requirements.txt
 │   └── requirements.txt
 ├── frontend/           React + TypeScript
@@ -104,7 +104,7 @@ npm.cmd run dev
 
 ## Тестирование
 
-101 автотест API (pytest) на отдельной базе `ecospot_test`:
+107 автотестов API (pytest) на отдельной базе `ecospot_test`:
 
 ```bash
 cd backend
@@ -125,7 +125,7 @@ pytest
 | Модератор (Октябрьский, Свердловский) | mod.oktyabrsky@ecospot.kg |
 | Организатор | organizer@ecospot.kg |
 | Житель | user@ecospot.kg |
-| Спонсор | sponsor@ecospot.kg |
+| Житель, поддерживающий мероприятия взносами | sponsor@ecospot.kg |
 | Исполнитель | executor@ecospot.kg |
 
 ## Резервное копирование

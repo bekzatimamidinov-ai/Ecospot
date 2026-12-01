@@ -2,7 +2,7 @@ import { FormEvent, ReactNode, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { api } from "../api";
 import { fmtDate, PROBLEM_STATUS, VERIFIED } from "../labels";
-import { ProblemItem } from "../types";
+import { AuthorStats, ProblemItem } from "../types";
 
 /** Адрес входа с возвратом на страницу, откуда пришёл пользователь. */
 export function loginHref(next: string) {
@@ -35,6 +35,19 @@ export function ProblemCard({ p }: { p: ProblemItem }) {
           : !VERIFIED.includes(p.status) && <div className="unverified">Не проверено модератором</div>}
       </div>
     </Link>
+  );
+}
+
+/** Насколько можно доверять автору: итоги проверки его прошлых сообщений. */
+export function AuthorTrust({ name, stats }: { name: string; stats: AuthorStats }) {
+  const checked = stats.confirmed + stats.rejected + stats.duplicate;
+  const tone = checked === 0 ? "" : stats.rejected > stats.confirmed ? " bad" : stats.rejected === 0 ? " good" : "";
+  return (
+    <span className={`trust${tone}`} title="Итоги проверки прошлых сообщений автора">
+      👤 {name}: {checked === 0
+        ? "первое сообщение"
+        : <>подтверждено {stats.confirmed}, отклонено {stats.rejected}{stats.duplicate ? `, дубликатов ${stats.duplicate}` : ""}</>}
+    </span>
   );
 }
 

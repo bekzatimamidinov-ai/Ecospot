@@ -1,4 +1,4 @@
-export type Role = "user" | "organizer" | "moderator" | "admin" | "sponsor" | "executor";
+export type Role = "user" | "organizer" | "moderator" | "admin" | "executor";
 
 export interface User {
   id: number;
@@ -47,6 +47,21 @@ export interface ProblemItem {
   moderator_comment?: string | null;
 }
 
+/** Итоги проверки прошлых сообщений автора (видит только модератор) */
+export interface AuthorStats {
+  total: number;
+  confirmed: number;
+  rejected: number;
+  duplicate: number;
+}
+
+/** Элемент очереди модератора */
+export interface ModerationItem extends ProblemItem {
+  author: ShortUser;
+  author_stats: AuthorStats;
+  photos_count: number;
+}
+
 export interface HistoryItem {
   id: number;
   old_status: string | null;
@@ -72,6 +87,7 @@ export interface ProblemDetail extends ProblemItem {
   supported_by_me: boolean;
   history: HistoryItem[];
   events: ShortEvent[];
+  author_stats?: AuthorStats | null;
 }
 
 export interface Comment {
@@ -106,6 +122,10 @@ export interface EventItem {
   review_comment: string | null;
   collected: number;
   photos: EventPhoto[];
+  /** дата наступила — запись закрыта, ждём завершения и отчёта */
+  is_past: boolean;
+  /** срок сбора средств истёк */
+  fundraising_expired: boolean;
 }
 
 export interface EventPhoto {

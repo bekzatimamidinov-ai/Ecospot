@@ -39,7 +39,7 @@ USERS = [
     ("Модератор Октябрьского", "mod.oktyabrsky@ecospot.kg", "moderator", ["Октябрьский", "Свердловский"]),
     ("Айгуль Организатор", "organizer@ecospot.kg", "organizer", []),
     ("Бекзат Житель", "user@ecospot.kg", "user", []),
-    ("ОсОО «Зелёный город» (спонсор)", "sponsor@ecospot.kg", "sponsor", []),
+    ("ОсОО «Зелёный город»", "sponsor@ecospot.kg", "user", []),  # пользователь, поддерживающий мероприятия взносами
     ("ИП Асанов — вывоз мусора", "executor@ecospot.kg", "executor", []),
 ]
 PROBLEMS = [

@@ -24,6 +24,12 @@ MOD_OKTYABRSKY = "mod.oktyabrsky@ecospot.kg"  # Октябрьский, Свер
 ORGANIZER = "organizer@ecospot.kg"
 USER = "user@ecospot.kg"
 
+# Минимальная PNG-картинка 1×1 для загрузки фото
+PNG_1x1 = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+    "1f15c4890000000d49444154789c6300010000000500010d0a2db40000000049454e44ae426082"
+)
+
 # Точка в Ленинском районе
 LENINSKY_POINT = {"lat": 42.8590, "lng": 74.5560}
 
@@ -51,11 +57,15 @@ def auth(client):
 
 @pytest.fixture
 def new_problem(client, auth):
-    """Создаёт сообщение о проблеме от жителя в Ленинском районе."""
-    def _create(**extra) -> dict:
+    """Создаёт сообщение о проблеме от жителя в Ленинском районе (по умолчанию — с одним фото)."""
+    def _create(photo: bool = True, **extra) -> dict:
         body = {"title": "Свалка во дворе", "description": "Мешки с мусором лежат третий день",
                 "category_id": 1, **LENINSKY_POINT, "address": "ул. Тестовая, 1", **extra}
         r = client.post("/api/problems", json=body, headers=auth(USER))
         assert r.status_code == 201, r.text
+        if photo:
+            up = client.post(f"/api/problems/{r.json()['id']}/photos", headers=auth(USER),
+                             files=[("files", ("photo.png", PNG_1x1, "image/png"))])
+            assert up.status_code == 200, up.text
         return r.json()
     return _create
