@@ -12,3 +12,9 @@ frontend/dist/
 
 # IDE / OS
 Thumbs.db
+
+backend/outbox/
+backend/backups/
+
+# служебный файл сборки TypeScript
+*.tsbuildinfo

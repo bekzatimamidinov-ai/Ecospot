@@ -1,10 +1,5 @@
 """FR-02 – FR-04, FR-07, FR-08, FR-19. Карта, создание проблемы, поддержка, поиск."""
-from conftest import USER, ORGANIZER, MOD_LENINSKY
-
-PNG_1x1 = bytes.fromhex(
-    "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
-    "1f15c4890000000d49444154789c6300010000000500010d0a2db40000000049454e44ae426082"
-)
+from conftest import USER, ORGANIZER, MOD_LENINSKY, PNG_1x1
 
 
 def test_гость_видит_проблемы_на_карте(client):
@@ -42,7 +37,7 @@ def test_координаты_вне_бишкека_отклоняются(clien
 
 
 def test_загрузка_фотографии(client, auth, new_problem):
-    p = new_problem()
+    p = new_problem(photo=False)
     r = client.post(f"/api/problems/{p['id']}/photos", headers=auth(USER),
                     files=[("files", ("photo.png", PNG_1x1, "image/png"))])
     assert r.status_code == 200

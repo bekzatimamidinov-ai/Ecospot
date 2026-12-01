@@ -1,27 +1,27 @@
 import math
-import uuid
 from datetime import date
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from ..config import settings
 from ..db import get_db
+from ..uploads import save_upload
 from ..models import (
     AuditLog, Category, District, ModerationHistory, Problem, ProblemComment,
     ProblemPhoto, ProblemSupport, User,
 )
-from ..notify import notify_moderation_result, notify_new_problem
+from ..notify import notify_moderation_result, notify_new_problem, notify_problem_updated
 from ..schemas import (
-    CommentIn, CommentOut, ModerationIn, ProblemDetail, ProblemIn, ProblemListItem,
+    AuthorStats, CommentIn, CommentOut, ModerationIn, ModerationItem, ProblemDetail, ProblemIn, ProblemListItem,
 )
 from ..security import get_current_user, get_current_user_optional, require_roles
 
 router = APIRouter(prefix="/api/problems", tags=["Экологические проблемы"])
 
-PUBLIC_STATUSES = ("pending", "extra_check", "confirmed", "planned", "in_progress", "resolved")
-ALLOWED_IMAGE = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+ON_CHECK = ("pending", "extra_check", "needs_info")
+PUBLIC_STATUSES = (*ON_CHECK, "confirmed", "planned", "in_progress", "resolved")
+COMMENT_STATUSES = ("needs_info", "extra_check", "rejected", "duplicate")
 
 
 def nearest_district(db: Session, lat: float, lng: float) -> District:
@@ -34,10 +34,30 @@ def supports_count(db: Session, pid: int) -> int:
     return db.scalar(select(func.count()).select_from(ProblemSupport).where(ProblemSupport.problem_id == pid)) or 0
 
 
+CONFIRMED_LIKE = ("confirmed", "planned", "in_progress", "resolved")
+
+
+def author_stats(db: Session, author_id: int, exclude_id: int | None = None) -> AuthorStats:
+    """Итоги проверки прошлых сообщений автора (текущее сообщение не считается)."""
+    stmt = select(Problem.status, func.count()).where(Problem.author_id == author_id)
+    if exclude_id:
+        stmt = stmt.where(Problem.id != exclude_id)
+    by = dict(db.execute(stmt.group_by(Problem.status)).all())
+    return AuthorStats(
+        total=sum(by.values()),
+        confirmed=sum(by.get(s, 0) for s in CONFIRMED_LIKE),
+        rejected=by.get("rejected", 0),
+        duplicate=by.get("duplicate", 0),
+    )
+
+
 def to_list_item(db: Session, p: Problem) -> ProblemListItem:
     item = ProblemListItem.model_validate(p)
     item.supports_count = supports_count(db, p.id)
     item.photo = p.photos[0].url if p.photos else None
+    if p.status in COMMENT_STATUSES:
+        last = next((h for h in reversed(p.history) if h.moderator_id and h.comment), None)
+        item.moderator_comment = last.comment if last else None
     return item
 
 
@@ -136,9 +156,42 @@ def detail(pid: int, db: Session = Depends(get_db), user: User | None = Depends(
     d.supports_count = supports_count(db, p.id)
     d.photos = [ph.url for ph in p.photos]
     d.photo = d.photos[0] if d.photos else None
+    if p.status in COMMENT_STATUSES:
+        last = next((h for h in reversed(p.history) if h.moderator_id and h.comment), None)
+        d.moderator_comment = last.comment if last else None
     if user:
         d.supported_by_me = db.get(ProblemSupport, (user.id, p.id)) is not None
+    if can_moderate(user, p):
+        d.author_stats = author_stats(db, p.author_id, exclude_id=p.id)
     return d
+
+
+@router.put("/{pid}", response_model=ProblemDetail)
+def update_problem(pid: int, data: ProblemIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Автор исправляет сообщение, пока оно не проверено (в т. ч. по запросу модератора)."""
+    p = get_problem(db, pid)
+    if p.author_id != user.id:
+        raise HTTPException(403, "Изменять сообщение может только автор")
+    if p.status not in ON_CHECK:
+        raise HTTPException(400, "Проверенное сообщение изменить нельзя")
+    if not db.get(Category, data.category_id):
+        raise HTTPException(400, "Неизвестная категория")
+    district = db.get(District, data.district_id) if data.district_id else nearest_district(db, data.lat, data.lng)
+    if not district:
+        raise HTTPException(400, "Неизвестный район")
+    for k, v in data.model_dump(exclude={"district_id"}).items():
+        setattr(p, k, v)
+    p.district_id = district.id
+    db.add(AuditLog(user_id=user.id, action="update", entity="problem", entity_id=p.id))
+    if p.status == "needs_info":
+        db.add(ModerationHistory(problem_id=p.id, old_status=p.status, new_status="pending",
+                                 comment="Автор дополнил сведения"))
+        p.status = "pending"
+        db.flush()
+        db.refresh(p)
+        notify_problem_updated(db, p)
+    db.commit()
+    return detail(p.id, db, user)
 
 
 @router.post("/{pid}/photos", response_model=list[str])
@@ -149,15 +202,7 @@ async def upload_photos(pid: int, files: list[UploadFile] = File(...), db: Sessi
         raise HTTPException(403, "Добавлять фото может только автор")
     urls = []
     for f in files[:10]:
-        ext = ALLOWED_IMAGE.get(f.content_type or "")
-        if not ext:
-            raise HTTPException(400, f"Неподдерживаемый формат: {f.filename}")
-        content = await f.read()
-        if len(content) > 8 * 1024 * 1024:
-            raise HTTPException(400, "Файл больше 8 МБ")
-        name = f"{uuid.uuid4().hex}{ext}"
-        (settings.upload_dir / name).write_bytes(content)
-        url = f"/uploads/{name}"
+        url = await save_upload(f)
         db.add(ProblemPhoto(problem_id=p.id, url=url))
         urls.append(url)
     db.commit()
@@ -194,12 +239,21 @@ def add_comment(pid: int, data: CommentIn, db: Session = Depends(get_db), user: 
 
 # ---------------- Модерация (FR-05, UC-02) ----------------
 
-@router.get("/moderation/queue", response_model=list[ProblemListItem], tags=["Модерация"])
+@router.get("/moderation/queue", response_model=list[ModerationItem], tags=["Модерация"])
 def moderation_queue(db: Session = Depends(get_db), user: User = Depends(require_roles("moderator", "admin"))):
-    stmt = select(Problem).where(Problem.status.in_(("pending", "extra_check")))
+    stmt = select(Problem).where(Problem.status.in_(ON_CHECK))
     if user.role != "admin":
         stmt = stmt.where(Problem.district_id.in_([d.id for d in user.districts] or [-1]))
-    return [to_list_item(db, p) for p in db.scalars(stmt.order_by(Problem.created_at)).all()]
+    items = []
+    for p in db.scalars(stmt.order_by(Problem.created_at)).all():
+        item = ModerationItem.model_validate({
+            **to_list_item(db, p).model_dump(),
+            "author": p.author,
+            "author_stats": author_stats(db, p.author_id, exclude_id=p.id),
+            "photos_count": len(p.photos),
+        })
+        items.append(item)
+    return items
 
 
 @router.get("/{pid}/similar", response_model=list[ProblemListItem], tags=["Модерация"])
@@ -221,21 +275,27 @@ def moderate(pid: int, data: ModerationIn, db: Session = Depends(get_db),
     p = get_problem(db, pid)
     if not can_moderate(user, p):
         raise HTTPException(403, "Проблема вне закреплённых за вами районов")
-    if p.status not in ("pending", "extra_check"):
+    if p.status not in ON_CHECK:
         raise HTTPException(400, "Сообщение уже проверено")
     new_status = {
         "confirm": "confirmed", "reject": "rejected", "duplicate": "duplicate",
-        "extra_check": "extra_check", "request_info": "extra_check",
+        "extra_check": "extra_check", "request_info": "needs_info",
     }[data.action]
     comment = data.comment.strip()
     if data.action == "reject" and not comment:
         raise HTTPException(400, "Укажите причину отклонения")
+    if data.action == "request_info" and not comment:
+        raise HTTPException(400, "Напишите, какие сведения нужны от автора")
+    if data.action == "confirm" and not p.photos:
+        raise HTTPException(400, "Без фотографии подтвердить нельзя — запросите фото у автора или проверьте на месте")
+    if data.action == "confirm" and data.priority:
+        p.priority = data.priority
     if data.action == "duplicate":
         if not data.duplicate_of or not db.get(Problem, data.duplicate_of):
             raise HTTPException(400, "Укажите номер исходной проблемы")
         comment = f"Дубликат проблемы №{data.duplicate_of}. {comment}".strip()
     if data.action == "request_info":
-        comment = f"Запрошены дополнительные сведения: {comment}"
+        comment = f"Нужны уточнения: {comment}"
     db.add(ModerationHistory(problem_id=p.id, moderator_id=user.id, old_status=p.status, new_status=new_status, comment=comment))
     db.add(AuditLog(user_id=user.id, action=f"moderate:{data.action}", entity="problem", entity_id=p.id))
     p.status = new_status

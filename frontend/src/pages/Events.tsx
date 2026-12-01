@@ -43,7 +43,7 @@ export default function Events() {
           {events.length === 0 && <p className="muted">Мероприятий не найдено</p>}
           {events.map((e) => (
             <Link key={e.id} to={`/events/${e.id}`} className="ecard">
-              <div className="row-between"><b>{e.title}</b><span className="chip">{EVENT_STATUS[e.status]}</span></div>
+              <div className="row-between"><b>{e.title}</b><span className="chip">{e.is_past ? "Дата прошла" : EVENT_STATUS[e.status]}</span></div>
               <div className="small muted">{EVENT_TYPE[e.type]} · {fmtDateTime(e.starts_at)} · {e.address}</div>
               <div className="small">Проблема: {e.problem_title}</div>
               <div className="small">👥 {e.participants_count}/{e.max_participants} · Организатор: {e.organizer.name}</div>

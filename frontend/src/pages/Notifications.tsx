@@ -3,16 +3,18 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { fmtDateTime } from "../labels";
 import { Notification } from "../types";
+import { useUnread } from "../unread";
 
 export default function Notifications() {
   const [items, setItems] = useState<Notification[]>([]);
   const nav = useNavigate();
+  const { refresh } = useUnread();
 
-  const load = () => api<Notification[]>("/notifications").then(setItems);
+  const load = () => api<Notification[]>("/notifications").then(setItems).catch(() => {}).finally(refresh);
   useEffect(() => { load(); }, []);
 
   const open = async (n: Notification) => {
-    if (!n.is_read) await api(`/notifications/${n.id}/read`, { method: "POST" });
+    if (!n.is_read) { await api(`/notifications/${n.id}/read`, { method: "POST" }); refresh(); }
     if (n.link) nav(n.link);
     else load();
   };
