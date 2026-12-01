@@ -22,6 +22,7 @@ export default function Funding() {
           <p className="muted">Поддержите работы, которые нельзя выполнить силами волонтёров: вывоз мусора техникой, расчистку водоёмов, материалы.</p>
         </div>
         {user && (user.role === "organizer" || user.role === "admin") && <Link to="/events/new?type=funded" className="btn">+ Финансируемое мероприятие</Link>}
+        {user?.role === "user" && <Link to="/profile?tab=organizer" className="btn btn-outline">Хочу открыть сбор средств</Link>}
       </div>
       <div className="tabs">
         <button className={!all ? "active" : ""} onClick={() => setAll(false)}>Идёт сбор</button>

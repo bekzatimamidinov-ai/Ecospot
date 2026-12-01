@@ -129,8 +129,10 @@ def check_dates(data: EventIn, check_start: bool = True) -> None:
 
 
 @router.post("", response_model=EventOut, status_code=201)
-def create_event(data: EventIn, db: Session = Depends(get_db),
-                 user: User = Depends(require_roles("organizer", "admin"))):
+def create_event(data: EventIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Субботник может провести любой житель. Сбор средств — только проверенный организатор."""
+    if data.type == "funded" and user.role not in ("organizer", "admin"):
+        raise HTTPException(403, "Сбор средств могут открывать только проверенные организаторы — подайте заявку в профиле")
     p = db.get(Problem, data.problem_id)
     if not p or p.status not in ("confirmed", "planned", "in_progress"):
         raise HTTPException(400, "Мероприятие можно создать только для подтверждённой проблемы")

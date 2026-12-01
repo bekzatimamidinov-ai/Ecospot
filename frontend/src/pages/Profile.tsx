@@ -1,12 +1,12 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { ErrorText, ProblemCard } from "../components/common";
 import { EVENT_STATUS, fmtDate, fmtDateTime, money, PAYMENT_STATUS, PAYOUT_STATUS, ROLE } from "../labels";
-import { Donation, EventItem, Payout, ProblemItem, User } from "../types";
+import { Donation, EventItem, OrganizerRequest, Payout, ProblemItem, User } from "../types";
 
-type Tab = "problems" | "supported" | "events" | "donations" | "works" | "settings";
+type Tab = "problems" | "supported" | "events" | "donations" | "works" | "organizer" | "settings";
 
 export default function Profile() {
   const { user, districts, categories } = useAuth();
@@ -20,7 +20,8 @@ export default function Profile() {
   const [subC, setSubC] = useState<number[]>([]);
   const [saved, setSaved] = useState(false);
   const [subError, setSubError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>(user?.role === "executor" ? "works" : "problems");
+  const [sp] = useSearchParams();
+  const [tab, setTab] = useState<Tab>((sp.get("tab") as Tab) || (user?.role === "executor" ? "works" : "problems"));
 
   const loadPayouts = () => api<Payout[]>("/payouts/mine").then(setPayouts).catch(() => {});
   useEffect(() => {
@@ -54,6 +55,7 @@ export default function Profile() {
     ["events", `Мероприятия (${events.length + organized.length})`, true],
     ["donations", `Взносы (${donations.length})`, true],
     ["works", `Мои работы (${payouts.length})`, user.role === "executor" || payouts.length > 0],
+    ["organizer", "Стать организатором", user.role === "user"],
     ["settings", "Настройки и подписки", true],
   ];
 
@@ -126,6 +128,7 @@ export default function Profile() {
         </div>
       )}
       {tab === "settings" && <Settings user={user} />}
+      {tab === "organizer" && user.role === "user" && <OrganizerApply phone={user.phone} />}
     </div>
   );
 }
@@ -206,6 +209,67 @@ function Settings({ user }: { user: User }) {
       </form>
       {msg && <p className="alert ok">{msg}</p>}
       <ErrorText error={error} />
+    </div>
+  );
+}
+
+const REQ_STATUS: Record<OrganizerRequest["status"], string> = {
+  pending: "На рассмотрении", approved: "Одобрена", rejected: "Отклонена",
+};
+
+/** Заявка на роль организатора: нужна только для сборов средств — субботник может провести любой. */
+function OrganizerApply({ phone: initialPhone }: { phone: string | null }) {
+  const [req, setReq] = useState<OrganizerRequest | null | undefined>(undefined);
+  const [phone, setPhone] = useState(initialPhone ?? "");
+  const [about, setAbout] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => { api<OrganizerRequest | null>("/organizer-requests/my").then(setReq).catch(() => setReq(null)); }, []);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      setReq(await api<OrganizerRequest>("/organizer-requests", { method: "POST", body: { phone, about } }));
+      setAbout("");
+    } catch (x) { setError((x as Error).message); } finally { setBusy(false); }
+  };
+
+  if (req === undefined) return null;
+  return (
+    <div className="grid-2">
+      <div className="card">
+        <h3>Кто может проводить мероприятия</h3>
+        <p className="small"><b>🤝 Субботник</b> — любой житель. Создайте его прямо со страницы подтверждённой проблемы.</p>
+        <p className="small"><b>💰 Сбор средств</b> — только проверенный организатор: через сбор проходят чужие деньги,
+          поэтому администратор сначала проверяет, кто за ним стоит.</p>
+        <p className="small muted">Проведённые субботники повышают шансы — администратор видит их в заявке.</p>
+        <Link className="btn btn-sm btn-outline" to="/events/new">+ Провести субботник</Link>
+      </div>
+      <div className="card">
+        {req && (
+          <p className={req.status === "rejected" ? "alert" : req.status === "approved" ? "alert ok" : "alert warn"}>
+            Заявка от {fmtDate(req.created_at)}: <b>{REQ_STATUS[req.status]}</b>
+            {req.comment && <><br />Комментарий администратора: {req.comment}</>}
+          </p>
+        )}
+        {req?.status === "pending" ? (
+          <p className="small muted">Администратор рассмотрит заявку и пришлёт уведомление.</p>
+        ) : (
+          <form className="form" onSubmit={submit}>
+            <h3>{req?.status === "rejected" ? "Подать заявку снова" : "Заявка на роль организатора"}</h3>
+            <label>Телефон для связи<input required minLength={5} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+996 …" /></label>
+            <label>О себе и планах
+              <textarea required minLength={10} rows={4} value={about} onChange={(e) => setAbout(e.target.value)}
+                placeholder="Что уже делали (субботники, инициативы), на что хотите собирать средства" />
+            </label>
+            <ErrorText error={error} />
+            <button className="btn btn-sm" disabled={busy}>{busy ? "Отправка…" : "Отправить заявку"}</button>
+          </form>
+        )}
+      </div>
     </div>
   );
 }

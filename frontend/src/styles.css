@@ -474,3 +474,5 @@ details summary { cursor: pointer; margin: 6px 0; }
 .trust.good { color: #2e7d32; }
 .trust.bad { color: var(--danger); font-weight: 600; }
 .warn-text { color: #8d6e00; font-weight: 600; }
+
+.type-switch label.disabled { opacity: .55; cursor: not-allowed; }

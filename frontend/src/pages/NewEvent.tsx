@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { useAuth } from "../auth";
 import { ErrorText } from "../components/common";
 import MapView from "../components/MapView";
 import { EXPENSE_KIND, money } from "../labels";
@@ -21,10 +22,12 @@ export default function NewEvent() {
   const editing = !!id;
   const [orig, setOrig] = useState<EventItem | null>(null);
   const [sp] = useSearchParams();
+  const { user } = useAuth();
+  const canFund = user?.role === "organizer" || user?.role === "admin";
   const nav = useNavigate();
   const [problems, setProblems] = useState<ProblemItem[]>([]);
   const [problemId, setProblemId] = useState(sp.get("problem") ?? "");
-  const [type, setType] = useState(sp.get("type") === "funded" ? "funded" : "volunteer");
+  const [type, setType] = useState(sp.get("type") === "funded" && canFund ? "funded" : "volunteer");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [address, setAddress] = useState("");
@@ -123,11 +126,17 @@ export default function NewEvent() {
               <input type="radio" name="type" checked={type === "volunteer"} onChange={() => setType("volunteer")} />
               <b>🤝 Волонтёрское</b><span className="small muted">Участники работают добровольно, без оплаты</span>
             </label>
-            <label className={type === "funded" ? "active" : ""}>
-              <input type="radio" name="type" checked={type === "funded"} onChange={() => setType("funded")} />
-              <b>💰 Финансируемое</b><span className="small muted">Сбор средств по смете, оплата исполнителей</span>
+            <label className={`${type === "funded" ? "active" : ""}${canFund ? "" : " disabled"}`}>
+              <input type="radio" name="type" disabled={!canFund} checked={type === "funded"} onChange={() => setType("funded")} />
+              <b>💰 Финансируемое</b><span className="small muted">{canFund
+                ? "Сбор средств по смете, оплата исполнителей"
+                : "Только для проверенных организаторов"}</span>
             </label>
           </div>
+          {!canFund && !editing && (
+            <p className="small muted">Субботник может провести любой житель. Чтобы открывать сборы средств,{" "}
+              <Link to="/profile?tab=organizer">подайте заявку на роль организатора</Link>.</p>
+          )}
           <label>Название<input required minLength={3} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
           <label>Описание<textarea required minLength={10} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
           <label>Место проведения<input required value={address} onChange={(e) => setAddress(e.target.value)} /></label>

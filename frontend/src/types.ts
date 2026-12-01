@@ -283,3 +283,16 @@ export interface Summary {
   expenses_total: number;
   payouts_total: number;
 }
+
+/** Заявка жителя на роль организатора (нужна для сборов средств) */
+export interface OrganizerRequest {
+  id: number;
+  user: ShortUser;
+  phone: string;
+  about: string;
+  status: "pending" | "approved" | "rejected";
+  comment: string | null;
+  created_at: string;
+  events_organized: number;
+  events_completed: number;
+}

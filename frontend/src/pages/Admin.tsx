@@ -5,11 +5,11 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import { ErrorText } from "../components/common";
 import { EVENT_STATUS, fmtDateTime, money, PAYMENT_STATUS, PAYOUT_STATUS, ROLE } from "../labels";
-import { AuditEntry, Category, Complaint, District, Donation, EventItem, Payout, Summary, User } from "../types";
+import { AuditEntry, Category, Complaint, District, Donation, EventItem, OrganizerRequest, Payout, Summary, User } from "../types";
 
-type Tab = "overview" | "approvals" | "users" | "dictionaries" | "finance" | "complaints" | "audit";
+type Tab = "overview" | "approvals" | "organizers" | "users" | "dictionaries" | "finance" | "complaints" | "audit";
 const TABS: [Tab, string][] = [
-  ["overview", "Обзор"], ["approvals", "Согласования"], ["users", "Пользователи"], ["dictionaries", "Районы и категории"],
+  ["overview", "Обзор"], ["approvals", "Согласования"], ["organizers", "Заявки организаторов"], ["users", "Пользователи"], ["dictionaries", "Районы и категории"],
   ["finance", "Финансы"], ["complaints", "Жалобы"], ["audit", "Журнал действий"],
 ];
 
@@ -23,6 +23,7 @@ export default function Admin() {
       </div>
       {tab === "overview" && <Overview />}
       {tab === "approvals" && <Approvals />}
+      {tab === "organizers" && <OrganizerRequests />}
       {tab === "users" && <Users />}
       {tab === "dictionaries" && <Dictionaries />}
       {tab === "finance" && <FinanceTab />}
@@ -269,6 +270,61 @@ const TARGET_LINK: Record<string, (id: number) => string> = {
   problem: (id) => `/problems/${id}`, event: (id) => `/events/${id}`, comment: () => "#",
 };
 const TARGET_RU: Record<string, string> = { problem: "Проблема", event: "Мероприятие", comment: "Комментарий" };
+
+function OrganizerRequests() {
+  const dialog = useDialog();
+  const [items, setItems] = useState<OrganizerRequest[]>([]);
+  const [status, setStatus] = useState("pending");
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    api<OrganizerRequest[]>("/admin/organizer-requests", { params: { status } }).then(setItems).catch((x) => setError(x.message));
+  }, [status]);
+  useEffect(load, [load]);
+
+  const review = async (r: OrganizerRequest, approve: boolean) => {
+    const comment = await dialog.prompt({
+      title: approve ? `Одобрить: ${r.user.name}` : `Отклонить: ${r.user.name}`,
+      label: approve ? "Комментарий (необязательно)" : "Причина отказа (житель её увидит)",
+      multiline: true, confirmText: approve ? "Одобрить" : "Отклонить",
+    });
+    if (comment === null) return;
+    setError(null);
+    try {
+      await api(`/admin/organizer-requests/${r.id}/review`, { method: "POST", body: { approve, comment } });
+      load();
+    } catch (x) { setError((x as Error).message); }
+  };
+
+  return (
+    <>
+      <p className="small muted">Субботники может проводить любой житель. Роль организатора нужна только для сборов средств —
+        одобряйте тех, кому готовы доверить чужие деньги.</p>
+      <select value={status} onChange={(e) => setStatus(e.target.value)} style={{ maxWidth: 220, marginBottom: 10 }}>
+        <option value="pending">На рассмотрении</option><option value="approved">Одобренные</option>
+        <option value="rejected">Отклонённые</option><option value="">Все</option>
+      </select>
+      <ErrorText error={error} />
+      {items.length === 0 && <p className="muted">Заявок нет</p>}
+      {items.map((r) => (
+        <div key={r.id} className="card">
+          <div className="row-between">
+            <b>{r.user.name}</b>
+            <span className="small muted">{r.phone} · {fmtDateTime(r.created_at)}</span>
+          </div>
+          <p>{r.about}</p>
+          <p className="small">Провёл мероприятий: <b>{r.events_organized}</b>, из них завершено: <b>{r.events_completed}</b></p>
+          {r.comment && <p className="small muted">Комментарий: {r.comment}</p>}
+          {r.status === "pending" && (
+            <div className="row gap wrap">
+              <button className="btn btn-sm" onClick={() => review(r, true)}>Одобрить</button>
+              <button className="btn btn-sm btn-outline" onClick={() => review(r, false)}>Отклонить</button>
+            </div>
+          )}
+        </div>
+      ))}
+    </>
+  );
+}
 
 function Complaints() {
   const dialog = useDialog();
