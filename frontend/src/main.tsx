@@ -6,13 +6,16 @@ import "./styles.css";
 import App from "./App";
 import { AuthProvider } from "./auth";
 import { UnreadProvider } from "./unread";
+import { DialogProvider } from "./components/dialog";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <BrowserRouter>
       <AuthProvider>
         <UnreadProvider>
-          <App />
+          <DialogProvider>
+            <App />
+          </DialogProvider>
         </UnreadProvider>
       </AuthProvider>
     </BrowserRouter>

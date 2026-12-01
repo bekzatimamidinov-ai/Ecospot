@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { ComplaintButton, ErrorText, LoginLink } from "../components/common";
+import { useDialog } from "../components/dialog";
 import { EventPhotos, FinancePanel, FundingBlock } from "../components/EventFinance";
 import MapView from "../components/MapView";
 import { EVENT_STATUS, EVENT_TYPE, fmtDate, fmtDateTime, money } from "../labels";
@@ -26,6 +27,8 @@ const NEXT: Record<string, Record<string, { status: string; label: string }[]>> 
 export default function EventPage() {
   const { id } = useParams();
   const { user } = useAuth();
+  const dialog = useDialog();
+  const notice = (useLocation().state as { notice?: string } | null)?.notice;
   const [e, setE] = useState<EventItem | null>(null);
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [report, setReport] = useState("");
@@ -57,11 +60,21 @@ export default function EventPage() {
   return (
     <div className="container">
       <Link to="/events" className="small">← Все мероприятия</Link>
+      {notice && <p className={notice.startsWith("Спасибо") || notice.startsWith("Изменения") ? "alert ok" : "alert warn"}>{notice}</p>}
       <div className="grid-2">
         <div>
-          <h2>{e.title}</h2>
+          <div className="row-between wrap gap">
+            <h2>{e.title}</h2>
+            {isOrganizer && !["completed", "cancelled"].includes(e.status) && (
+              <Link className="btn btn-sm btn-outline" to={`/events/${e.id}/edit`}>✎ Изменить</Link>
+            )}
+          </div>
           <div className="row gap wrap"><span className="chip">{EVENT_TYPE[e.type]}</span><span className="chip">{EVENT_STATUS[e.status]}</span></div>
-          {e.review_comment && <p className="alert warn">Комментарий администратора: {e.review_comment}</p>}
+          {e.review_comment && (
+            <p className="alert warn">Комментарий администратора: {e.review_comment}
+              {isOrganizer && e.status === "draft" && <> — <Link to={`/events/${e.id}/edit`}>исправить смету</Link>, затем отправьте её снова.</>}
+            </p>
+          )}
           {e.status === "awaiting_approval" && <p className="alert warn">Смета на согласовании у администратора. Мероприятие пока не видно другим пользователям.</p>}
           <p>{e.description}</p>
           <dl className="props">
@@ -97,7 +110,14 @@ export default function EventPage() {
               <div className="row gap wrap">
                 {actions.map((n) => (
                   <button key={n.status} className={n.status === "cancelled" ? "btn btn-danger" : "btn"}
-                    onClick={() => call(`/events/${e.id}/status`, { status: n.status, result_report: report || null })}>{n.label}</button>
+                    onClick={async () => {
+                      if (n.status === "cancelled" && !(await dialog.confirm({
+                        title: "Отменить мероприятие?", danger: true, confirmText: "Отменить мероприятие",
+                        text: funded ? "Все подтверждённые взносы будут возвращены спонсорам, участники получат уведомление. Это действие нельзя отменить."
+                          : "Участники получат уведомление об отмене. Это действие нельзя отменить.",
+                      }))) return;
+                      call(`/events/${e.id}/status`, { status: n.status, result_report: report || null });
+                    }}>{n.label}</button>
                 ))}
               </div>
             </div>
@@ -107,8 +127,8 @@ export default function EventPage() {
               <h4>Согласование сметы</h4>
               <div className="row gap">
                 <button className="btn" onClick={() => call(`/events/${e.id}/approve`, { approve: true })}>Утвердить и открыть сбор</button>
-                <button className="btn btn-outline" onClick={() => {
-                  const comment = prompt("Причина отклонения сметы") ?? "";
+                <button className="btn btn-outline" onClick={async () => {
+                  const comment = await dialog.prompt({ title: "Отклонить смету", text: "Мероприятие вернётся организатору в черновик — он сможет исправить смету и отправить её снова.", label: "Что нужно исправить?", multiline: true, confirmText: "Отклонить", danger: true });
                   if (comment) call(`/events/${e.id}/approve`, { approve: false, comment });
                 }}>Отклонить</button>
               </div>

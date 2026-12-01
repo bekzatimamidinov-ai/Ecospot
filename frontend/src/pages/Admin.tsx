@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useDialog } from "../components/dialog";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
@@ -94,6 +95,7 @@ function Approvals() {
 
 function UserRow({ u, onSaved }: { u: User; onSaved: () => void }) {
   const { districts } = useAuth();
+  const dialog = useDialog();
   const [role, setRole] = useState(u.role);
   const [ds, setDs] = useState<number[]>(u.district_ids);
   const [error, setError] = useState<string | null>(null);
@@ -121,7 +123,10 @@ function UserRow({ u, onSaved }: { u: User; onSaved: () => void }) {
       <td className="nowrap">
         {dirty && <button className="btn btn-sm" onClick={() => run(() => api(`/admin/users/${u.id}/role`, { method: "PUT", body: { role, district_ids: ds } }))}>Сохранить</button>}{" "}
         <button className={u.is_active ? "btn btn-sm btn-outline" : "btn btn-sm"}
-          onClick={() => run(() => api(`/admin/users/${u.id}/active`, { method: "PUT", body: { is_active: !u.is_active } }))}>
+          onClick={async () => {
+            if (u.is_active && !(await dialog.confirm({ title: `Заблокировать ${u.name}?`, text: "Пользователь не сможет войти, пока его не разблокируют.", confirmText: "Заблокировать", danger: true }))) return;
+            run(() => api(`/admin/users/${u.id}/active`, { method: "PUT", body: { is_active: !u.is_active } }));
+          }}>
           {u.is_active ? "Заблокировать" : "Разблокировать"}
         </button>
       </td>
@@ -149,6 +154,7 @@ function Users() {
 
 function Dictionaries() {
   const { districts, categories } = useAuth();
+  const dialog = useDialog();
   const [ds, setDs] = useState<District[]>(districts);
   const [cs, setCs] = useState<Category[]>(categories);
   const [dName, setDName] = useState(""); const [lat, setLat] = useState("42.87"); const [lng, setLng] = useState("74.6");
@@ -166,11 +172,11 @@ function Dictionaries() {
             <li key={d.id} className="row-between">
               <span>{d.name} <span className="small muted">({d.center_lat.toFixed(3)}, {d.center_lng.toFixed(3)})</span></span>
               <span className="nowrap">
-                <button className="link-btn small" onClick={() => {
-                  const name = prompt("Новое название района", d.name);
+                <button className="link-btn small" onClick={async () => {
+                  const name = await dialog.prompt({ title: "Переименовать район", label: "Название", initial: d.name, confirmText: "Сохранить" });
                   if (name) run(() => api(`/admin/districts/${d.id}`, { method: "PUT", body: { name, center_lat: d.center_lat, center_lng: d.center_lng } }));
                 }}>изменить</button>{" · "}
-                <button className="link-btn small" onClick={() => confirm(`Удалить район «${d.name}»?`) && run(() => api(`/admin/districts/${d.id}`, { method: "DELETE" }))}>удалить</button>
+                <button className="link-btn small" onClick={async () => { if (await dialog.confirm({ title: `Удалить район «${d.name}»?`, danger: true, confirmText: "Удалить" })) run(() => api(`/admin/districts/${d.id}`, { method: "DELETE" })); }}>удалить</button>
               </span>
             </li>
           ))}
@@ -189,11 +195,11 @@ function Dictionaries() {
             <li key={c.id} className="row-between">
               <span><i className="dot" style={{ background: c.color }} />{c.name}</span>
               <span className="nowrap">
-                <button className="link-btn small" onClick={() => {
-                  const name = prompt("Новое название категории", c.name);
+                <button className="link-btn small" onClick={async () => {
+                  const name = await dialog.prompt({ title: "Переименовать категорию", label: "Название", initial: c.name, confirmText: "Сохранить" });
                   if (name) run(() => api(`/admin/categories/${c.id}`, { method: "PUT", body: { name, color: c.color } }));
                 }}>изменить</button>{" · "}
-                <button className="link-btn small" onClick={() => confirm(`Удалить категорию «${c.name}»?`) && run(() => api(`/admin/categories/${c.id}`, { method: "DELETE" }))}>удалить</button>
+                <button className="link-btn small" onClick={async () => { if (await dialog.confirm({ title: `Удалить категорию «${c.name}»?`, danger: true, confirmText: "Удалить" })) run(() => api(`/admin/categories/${c.id}`, { method: "DELETE" })); }}>удалить</button>
               </span>
             </li>
           ))}
@@ -211,13 +217,14 @@ function Dictionaries() {
 }
 
 function FinanceTab() {
+  const dialog = useDialog();
   const [f, setF] = useState<{ donations: Donation[]; payouts: Payout[]; events: EventItem[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = () => api<{ donations: Donation[]; payouts: Payout[]; events: EventItem[] }>("/admin/finance").then(setF);
   useEffect(() => { load(); }, []);
   if (!f) return null;
   const refund = async (id: number) => {
-    if (!confirm("Вернуть взнос спонсору?")) return;
+    if (!(await dialog.confirm({ title: "Вернуть взнос спонсору?", text: "Деньги вернутся спонсору, сумма сбора уменьшится.", confirmText: "Вернуть", danger: true }))) return;
     try { await api(`/admin/donations/${id}/refund`, { method: "POST" }); load(); } catch (x) { setError((x as Error).message); }
   };
   return (
@@ -262,13 +269,18 @@ const TARGET_LINK: Record<string, (id: number) => string> = {
 const TARGET_RU: Record<string, string> = { problem: "Проблема", event: "Мероприятие", comment: "Комментарий" };
 
 function Complaints() {
+  const dialog = useDialog();
   const [items, setItems] = useState<Complaint[]>([]);
   const [status, setStatus] = useState("open");
   const load = useCallback(() => { api<Complaint[]>("/admin/complaints", { params: { status } }).then(setItems); }, [status]);
   useEffect(load, [load]);
 
   const resolve = async (c: Complaint, st: "resolved" | "rejected", hide: boolean) => {
-    const resolution = prompt("Комментарий к решению") ?? "";
+    const resolution = await dialog.prompt({
+      title: st === "resolved" ? (hide ? "Принять меры и скрыть" : "Принять меры") : "Отклонить жалобу",
+      label: "Комментарий к решению", multiline: true, confirmText: "Сохранить",
+    });
+    if (resolution === null) return;
     await api(`/admin/complaints/${c.id}/resolve`, { method: "POST", body: { status: st, resolution, hide_target: hide } });
     load();
   };

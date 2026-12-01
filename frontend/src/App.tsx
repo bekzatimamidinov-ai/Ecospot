@@ -60,10 +60,12 @@ export default function App() {
           <Route path="/pay/:ref" element={<Protected><PayPage /></Protected>} />
           <Route path="/problems/new" element={<Protected><NewProblem /></Protected>} />
           <Route path="/problems/:id" element={<ProblemPage />} />
+          <Route path="/problems/:id/edit" element={<Protected><NewProblem key="edit" /></Protected>} />
           <Route path="/moderation" element={<Protected roles={["moderator", "admin"]}><Moderation /></Protected>} />
           <Route path="/events" element={<Events />} />
           <Route path="/events/new" element={<Protected roles={["organizer", "admin"]}><NewEvent /></Protected>} />
           <Route path="/events/:id" element={<EventPage />} />
+          <Route path="/events/:id/edit" element={<Protected roles={["organizer", "admin"]}><NewEvent key="edit" /></Protected>} />
           <Route path="/funding" element={<Funding />} />
           <Route path="/notifications" element={<Protected><Notifications /></Protected>} />
           <Route path="/profile" element={<Protected><Profile /></Protected>} />

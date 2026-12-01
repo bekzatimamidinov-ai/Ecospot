@@ -52,7 +52,7 @@ EcoSpot/
 │   │   ├── backup.py       резервное копирование БД
 │   │   ├── seed.py         создание таблиц + демо-данные
 │   │   └── routers/        auth, problems, events, funding, notifications, admin, common
-│   ├── tests/              94 автотеста (pytest)
+│   ├── tests/              101 автотест (pytest)
 │   └── requirements.txt
 │   └── requirements.txt
 ├── frontend/           React + TypeScript
@@ -104,7 +104,7 @@ npm.cmd run dev
 
 ## Тестирование
 
-94 автотеста API (pytest) на отдельной базе `ecospot_test`:
+101 автотест API (pytest) на отдельной базе `ecospot_test`:
 
 ```bash
 cd backend

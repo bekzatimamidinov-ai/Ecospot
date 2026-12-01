@@ -102,6 +102,8 @@ class ProblemListItem(ORM):
     district: DistrictOut
     supports_count: int = 0
     photo: str | None = None
+    # последний комментарий модератора — чтобы автор видел, что от него хотят или почему отклонено
+    moderator_comment: str | None = None
 
 
 class HistoryOut(ORM):
@@ -151,6 +153,7 @@ class ModerationIn(BaseModel):
     action: str = Field(pattern="^(confirm|reject|duplicate|extra_check|request_info)$")
     comment: str = ""
     duplicate_of: int | None = None
+    priority: int | None = Field(default=None, ge=1, le=3)  # задаётся при подтверждении
 
 
 class StatusIn(BaseModel):

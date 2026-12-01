@@ -251,3 +251,11 @@ def test_волонтёрское_мероприятие_без_этапа_сб�
     e = client.post("/api/events", json=body, headers=auth(ORGANIZER)).json()
     assert e["status"] == "planned" and e["goal_amount"] is None
     assert client.get(f"/api/events/{e['id']}/funding").status_code == 400
+
+
+def test_срок_сбора_не_позже_дня_мероприятия(client, auth):
+    r = client.post("/api/events", json={
+        "title": "Расчистка пруда", "description": "Нужна техника для расчистки", "problem_id": 2, "type": "funded",
+        "address": "парк", "starts_at": "2030-06-01T10:00:00+06:00", "estimate": ESTIMATE,
+        "fundraising_deadline": "2030-07-01"}, headers=auth(ORGANIZER))
+    assert r.status_code == 400

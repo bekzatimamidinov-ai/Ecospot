@@ -397,3 +397,43 @@ details summary { cursor: pointer; margin: 6px 0; }
   }
   .fab:hover { text-decoration: none; background: var(--green-dark); }
 }
+
+/* ---------- Окна подтверждения (вместо confirm/prompt браузера) ---------- */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 2000; background: rgba(15, 30, 18, 0.45);
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+  animation: fade-in .12s ease-out;
+}
+.modal {
+  width: 100%; max-width: 440px; background: #fff; border-radius: 18px; padding: 20px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25); display: flex; flex-direction: column; gap: 12px;
+}
+.modal h3 { margin: 0; font-size: 1.1rem; }
+.modal .form-field { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; font-weight: 500; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@media (max-width: 900px) {
+  .modal-backdrop { align-items: flex-end; padding: 0; }
+  .modal { max-width: none; border-radius: 18px 18px 0 0; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+  .modal-actions .btn { flex: 1; text-align: center; }
+}
+
+/* ---------- Форма сообщения о проблеме: шаги ---------- */
+.form-step { font-weight: 700; color: var(--green-dark); margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+.form-step:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.form .map { margin: 2px 0; }
+
+/* Комментарий модератора в карточке */
+.mod-note { font-size: 0.78rem; color: #6a1b9a; background: #f6edf8; border-radius: 6px; padding: 3px 6px;
+  overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+/* ---------- Панель модерации: выбор решения ---------- */
+.decision { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin: 12px 0; }
+.decision-opt {
+  display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 10px 12px; cursor: pointer;
+  background: #fff; border: 2px solid var(--border); border-radius: 12px; font: inherit; color: var(--text);
+}
+.decision-opt:hover { border-color: #b7c9bb; }
+.decision-opt.active { border-color: var(--green); background: var(--green-light); }
+.decision-opt.reject.active { border-color: var(--danger); background: #ffebee; }
+.moderation .form { max-width: 560px; }

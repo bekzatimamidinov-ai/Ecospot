@@ -43,6 +43,8 @@ export interface ProblemItem {
   district: District;
   supports_count: number;
   photo: string | null;
+  /** последний комментарий модератора (уточнения, причина отклонения) */
+  moderator_comment?: string | null;
 }
 
 export interface HistoryItem {

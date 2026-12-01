@@ -30,7 +30,9 @@ export function ProblemCard({ p }: { p: ProblemItem }) {
           <StatusBadge status={p.status} />
           <span className="small muted" title="Сколько людей поддержали">👍 {p.supports_count}</span>
         </div>
-        {!VERIFIED.includes(p.status) && <div className="unverified">Не проверено модератором</div>}
+        {p.moderator_comment
+          ? <div className="mod-note">💬 {p.moderator_comment}</div>
+          : !VERIFIED.includes(p.status) && <div className="unverified">Не проверено модератором</div>}
       </div>
     </Link>
   );

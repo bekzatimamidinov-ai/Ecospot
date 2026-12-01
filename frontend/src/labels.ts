@@ -1,6 +1,7 @@
 export const PROBLEM_STATUS: Record<string, { label: string; color: string }> = {
   pending: { label: "Ожидает проверки", color: "#9e9e9e" },
-  extra_check: { label: "На доп. проверке", color: "#fbc02d" },
+  extra_check: { label: "Проверка на месте", color: "#fbc02d" },
+  needs_info: { label: "Нужны уточнения", color: "#8e24aa" },
   confirmed: { label: "Подтверждена", color: "#e53935" },
   planned: { label: "Запланирована к устранению", color: "#fb8c00" },
   in_progress: { label: "В процессе устранения", color: "#1e88e5" },
@@ -38,6 +39,8 @@ export const ROLE: Record<string, string> = {
 export const PRIORITY: Record<number, string> = { 1: "Высокий", 2: "Средний", 3: "Низкий" };
 
 export const VERIFIED = ["confirmed", "planned", "in_progress", "resolved"];
+/** Сообщение ещё на проверке — автор может его изменить */
+export const ON_CHECK = ["pending", "extra_check", "needs_info"];
 
 export const fmtDate = (s: string) => new Date(s).toLocaleDateString("ru-RU");
 export const fmtDateTime = (s: string) =>

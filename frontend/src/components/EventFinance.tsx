@@ -4,7 +4,8 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import { EXPENSE_KIND, fmtDate, fmtDateTime, money, PAYOUT_STATUS, PHOTO_KIND, REPORT_STATUS } from "../labels";
 import { EventItem, Finance, Funding, ShortUser } from "../types";
-import { ErrorText, Progress } from "./common";
+import { ErrorText, LoginLink, Progress } from "./common";
+import { useDialog } from "./dialog";
 
 /* ---------- Карточка сбора средств (FR-13) ---------- */
 
@@ -48,7 +49,7 @@ export function FundingBlock({ e, onChange }: { e: EventItem; onChange: () => vo
           <label className="check"><input type="checkbox" checked={anonymous} onChange={(x) => setAnonymous(x.target.checked)} />Анонимно</label>
           <button className="btn">Поддержать</button>
         </form>
-      ) : <p className="small">Войдите, чтобы поддержать мероприятие.</p>)}
+      ) : <p className="small"><LoginLink>Войдите</LoginLink>, чтобы поддержать мероприятие.</p>)}
       <ErrorText error={error} />
       <p className="small muted">Оплата проходит через платёжный сервис — данные карты EcoSpot не получает. Учитываются только подтверждённые платежи.</p>
       {f.donations.length > 0 && (
@@ -69,6 +70,7 @@ export function FundingBlock({ e, onChange }: { e: EventItem; onChange: () => vo
 
 export function FinancePanel({ e, isOrganizer, onChange }: { e: EventItem; isOrganizer: boolean; onChange: () => void }) {
   const { user } = useAuth();
+  const dialog = useDialog();
   const [fin, setFin] = useState<Finance | null>(null);
   const [executors, setExecutors] = useState<ShortUser[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -134,14 +136,17 @@ export function FinancePanel({ e, isOrganizer, onChange }: { e: EventItem; isOrg
           {isOrganizer && p.status === "awaiting_review" && p.report && (
             <div className="row gap">
               <button className="btn btn-sm" onClick={() => run(() => api(`/payouts/${p.id}/review`, { method: "POST", body: { approve: true } }))}>Принять работы</button>
-              <button className="btn btn-sm btn-outline" onClick={() => {
-                const comment = prompt("Что нужно доработать?") ?? "";
+              <button className="btn btn-sm btn-outline" onClick={async () => {
+                const comment = await dialog.prompt({ title: "Вернуть работы на доработку", label: "Что нужно доработать?", multiline: true, confirmText: "Вернуть" });
                 if (comment) run(() => api(`/payouts/${p.id}/review`, { method: "POST", body: { approve: false, comment } }));
               }}>На доработку</button>
             </div>
           )}
           {isOrganizer && ["awaiting_payout", "error"].includes(p.status) && (
-            <button className="btn btn-sm" onClick={() => run(() => api(`/payouts/${p.id}/pay`, { method: "POST" }))}>Выплатить {money(p.amount)}</button>
+            <button className="btn btn-sm" onClick={async () => {
+              if (await dialog.confirm({ title: `Выплатить ${money(p.amount)}?`, text: `Получатель: ${p.executor.name}. Деньги будут переведены исполнителю — отменить выплату нельзя.`, confirmText: "Выплатить" }))
+                run(() => api(`/payouts/${p.id}/pay`, { method: "POST" }));
+            }}>Выплатить {money(p.amount)}</button>
           )}
         </div>
       ))}
@@ -158,8 +163,8 @@ export function FinancePanel({ e, isOrganizer, onChange }: { e: EventItem; isOrg
           {isAdmin && fin.report.status === "submitted" && (
             <div className="row gap">
               <button className="btn btn-sm" onClick={() => run(() => api(`/events/${e.id}/finance/report/review`, { method: "POST", body: { approve: true } }))}>Утвердить и опубликовать</button>
-              <button className="btn btn-sm btn-outline" onClick={() => {
-                const comment = prompt("Причина возврата отчёта") ?? "";
+              <button className="btn btn-sm btn-outline" onClick={async () => {
+                const comment = await dialog.prompt({ title: "Вернуть финансовый отчёт", label: "Что нужно исправить?", multiline: true, confirmText: "Вернуть" });
                 if (comment) run(() => api(`/events/${e.id}/finance/report/review`, { method: "POST", body: { approve: false, comment } }));
               }}>Вернуть</button>
             </div>

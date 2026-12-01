@@ -15,7 +15,8 @@ from .db import Base
 ROLES = ("user", "organizer", "moderator", "admin", "sponsor", "executor")
 PROBLEM_STATUSES = (
     "pending",       # Ожидает проверки
-    "extra_check",   # На дополнительной проверке
+    "extra_check",   # На дополнительной проверке (на месте)
+    "needs_info",    # Нужны уточнения от автора
     "confirmed",     # Подтверждена
     "planned",       # Запланирована к устранению
     "in_progress",   # В процессе устранения

@@ -9,6 +9,7 @@ from .models import ModeratorDistrict, Notification, Problem, Subscription, User
 STATUS_RU = {
     "pending": "Ожидает проверки",
     "extra_check": "На дополнительной проверке",
+    "needs_info": "Нужны уточнения от автора",
     "confirmed": "Подтверждена",
     "planned": "Запланирована к устранению",
     "in_progress": "В процессе устранения",
@@ -59,6 +60,14 @@ def notify_moderation_result(db: Session, p: Problem, comment: str) -> None:
     if comment:
         text += f" Комментарий модератора: {comment}"
     notify(db, [p.author_id], "moderation_result", f"Результат проверки: {STATUS_RU[p.status]}", text, f"/problems/{p.id}")
+
+
+def notify_problem_updated(db: Session, p: Problem) -> None:
+    """Автор дополнил сообщение по запросу модератора — сообщение снова в очереди."""
+    mods = set(db.scalars(select(ModeratorDistrict.user_id).where(ModeratorDistrict.district_id == p.district_id)))
+    mods |= set(db.scalars(select(User.id).where(User.role == "admin")))
+    notify(db, mods - {p.author_id}, "moderation_needed", f"Автор дополнил сообщение: {p.title}",
+           "Сведения уточнены, сообщение снова ожидает проверки.", f"/problems/{p.id}")
 
 
 def admin_ids(db: Session) -> list[int]:

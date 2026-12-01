@@ -110,12 +110,27 @@ def participating(db: Session = Depends(get_db), user: User = Depends(get_curren
     return [to_out(db, e, user) for e in rows]
 
 
+def check_dates(data: EventIn, check_start: bool = True) -> None:
+    """Дата мероприятия — в будущем; срок сбора — не раньше сегодня и не позже дня мероприятия."""
+    now = datetime.now(timezone.utc)
+    starts = data.starts_at if data.starts_at.tzinfo else data.starts_at.replace(tzinfo=timezone.utc)
+    if check_start and starts <= now:
+        raise HTTPException(400, "Дата и время мероприятия должны быть в будущем")
+    d = data.fundraising_deadline
+    if data.type == "funded" and d:
+        if d < now.date():
+            raise HTTPException(400, "Срок сбора средств уже прошёл")
+        if d > starts.date():
+            raise HTTPException(400, "Сбор средств должен закончиться не позже дня мероприятия")
+
+
 @router.post("", response_model=EventOut, status_code=201)
 def create_event(data: EventIn, db: Session = Depends(get_db),
                  user: User = Depends(require_roles("organizer", "admin"))):
     p = db.get(Problem, data.problem_id)
     if not p or p.status not in ("confirmed", "planned", "in_progress"):
         raise HTTPException(400, "Мероприятие можно создать только для подтверждённой проблемы")
+    check_dates(data)
     e = Event(**data.model_dump(exclude={"lat", "lng", "estimate"}), lat=data.lat or p.lat, lng=data.lng or p.lng,
               organizer_id=user.id)
     if data.type == "funded":
@@ -230,7 +245,13 @@ def update_event(eid: int, data: EventIn, db: Session = Depends(get_db), user: U
     """Изменение даты/места → уведомление участникам (FR-11)."""
     e = get_event(db, eid)
     require_organizer(e, user)
+    if e.status in ("completed", "cancelled"):
+        raise HTTPException(400, "Завершённое или отменённое мероприятие изменить нельзя")
     changed = e.starts_at != data.starts_at or e.address != data.address
+    check_dates(data.model_copy(update={"type": e.type}), check_start=e.starts_at != data.starts_at)
+    registered = sum(1 for p in e.participants if p.status != "cancelled")
+    if data.max_participants < registered:
+        raise HTTPException(400, f"Уже записано {registered} участников — лимит не может быть меньше")
     for k in ("title", "description", "address", "starts_at", "works", "max_participants", "planned_result"):
         setattr(e, k, getattr(data, k))
     if data.lat and data.lng:

@@ -20,7 +20,9 @@ export default function PayPage() {
     setBusy(true);
     try {
       await api(`/payments/mock/${ref}/complete`, { method: "POST", body: { success } });
-      nav(`/events/${info!.event_id}`);
+      nav(`/events/${info!.event_id}`, { state: { notice: success
+        ? `Спасибо! Платёж на ${money(info!.amount)} прошёл — взнос учтён в сборе.`
+        : "Оплата отменена — деньги не списаны." } });
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);

@@ -64,7 +64,7 @@ def district_stats(db: Session = Depends(get_db)):
         result.append({
             "district_id": d.id, "name": d.name,
             "new": by.get("pending", 0),
-            "on_check": by.get("extra_check", 0),
+            "on_check": by.get("extra_check", 0) + by.get("needs_info", 0),
             "confirmed": by.get("confirmed", 0) + by.get("planned", 0),
             "in_progress": by.get("in_progress", 0),
             "resolved": by.get("resolved", 0),

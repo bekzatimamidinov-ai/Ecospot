@@ -4,7 +4,7 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import { loginHref, ProblemCard } from "../components/common";
 import MapView, { BISHKEK } from "../components/MapView";
-import { EVENT_TYPE, fmtDateTime, PRIORITY, PROBLEM_STATUS, VERIFIED } from "../labels";
+import { EVENT_TYPE, fmtDateTime, ON_CHECK, PRIORITY, PROBLEM_STATUS, VERIFIED } from "../labels";
 import { EventItem, ProblemItem } from "../types";
 
 type Tab = "problems" | "events";
@@ -72,7 +72,7 @@ export default function Home() {
             </select>
             <select value={status} onChange={(e) => setStatus(e.target.value)}>
               <option value="">Все статусы</option>
-              {["pending", "extra_check", ...VERIFIED].map((s) => <option key={s} value={s}>{PROBLEM_STATUS[s].label}</option>)}
+              {[...ON_CHECK, ...VERIFIED].map((s) => <option key={s} value={s}>{PROBLEM_STATUS[s].label}</option>)}
             </select>
             <select value={priority} onChange={(e) => setPriority(e.target.value)}>
               <option value="">Любой приоритет</option>

@@ -11,7 +11,7 @@ from ..models import (
     AuditLog, Category, District, ModerationHistory, Problem, ProblemComment,
     ProblemPhoto, ProblemSupport, User,
 )
-from ..notify import notify_moderation_result, notify_new_problem
+from ..notify import notify_moderation_result, notify_new_problem, notify_problem_updated
 from ..schemas import (
     CommentIn, CommentOut, ModerationIn, ProblemDetail, ProblemIn, ProblemListItem,
 )
@@ -19,7 +19,9 @@ from ..security import get_current_user, get_current_user_optional, require_role
 
 router = APIRouter(prefix="/api/problems", tags=["Экологические проблемы"])
 
-PUBLIC_STATUSES = ("pending", "extra_check", "confirmed", "planned", "in_progress", "resolved")
+ON_CHECK = ("pending", "extra_check", "needs_info")
+PUBLIC_STATUSES = (*ON_CHECK, "confirmed", "planned", "in_progress", "resolved")
+COMMENT_STATUSES = ("needs_info", "extra_check", "rejected", "duplicate")
 
 
 def nearest_district(db: Session, lat: float, lng: float) -> District:
@@ -36,6 +38,9 @@ def to_list_item(db: Session, p: Problem) -> ProblemListItem:
     item = ProblemListItem.model_validate(p)
     item.supports_count = supports_count(db, p.id)
     item.photo = p.photos[0].url if p.photos else None
+    if p.status in COMMENT_STATUSES:
+        last = next((h for h in reversed(p.history) if h.moderator_id and h.comment), None)
+        item.moderator_comment = last.comment if last else None
     return item
 
 
@@ -134,9 +139,40 @@ def detail(pid: int, db: Session = Depends(get_db), user: User | None = Depends(
     d.supports_count = supports_count(db, p.id)
     d.photos = [ph.url for ph in p.photos]
     d.photo = d.photos[0] if d.photos else None
+    if p.status in COMMENT_STATUSES:
+        last = next((h for h in reversed(p.history) if h.moderator_id and h.comment), None)
+        d.moderator_comment = last.comment if last else None
     if user:
         d.supported_by_me = db.get(ProblemSupport, (user.id, p.id)) is not None
     return d
+
+
+@router.put("/{pid}", response_model=ProblemDetail)
+def update_problem(pid: int, data: ProblemIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Автор исправляет сообщение, пока оно не проверено (в т. ч. по запросу модератора)."""
+    p = get_problem(db, pid)
+    if p.author_id != user.id:
+        raise HTTPException(403, "Изменять сообщение может только автор")
+    if p.status not in ON_CHECK:
+        raise HTTPException(400, "Проверенное сообщение изменить нельзя")
+    if not db.get(Category, data.category_id):
+        raise HTTPException(400, "Неизвестная категория")
+    district = db.get(District, data.district_id) if data.district_id else nearest_district(db, data.lat, data.lng)
+    if not district:
+        raise HTTPException(400, "Неизвестный район")
+    for k, v in data.model_dump(exclude={"district_id"}).items():
+        setattr(p, k, v)
+    p.district_id = district.id
+    db.add(AuditLog(user_id=user.id, action="update", entity="problem", entity_id=p.id))
+    if p.status == "needs_info":
+        db.add(ModerationHistory(problem_id=p.id, old_status=p.status, new_status="pending",
+                                 comment="Автор дополнил сведения"))
+        p.status = "pending"
+        db.flush()
+        db.refresh(p)
+        notify_problem_updated(db, p)
+    db.commit()
+    return detail(p.id, db, user)
 
 
 @router.post("/{pid}/photos", response_model=list[str])
@@ -186,7 +222,7 @@ def add_comment(pid: int, data: CommentIn, db: Session = Depends(get_db), user: 
 
 @router.get("/moderation/queue", response_model=list[ProblemListItem], tags=["Модерация"])
 def moderation_queue(db: Session = Depends(get_db), user: User = Depends(require_roles("moderator", "admin"))):
-    stmt = select(Problem).where(Problem.status.in_(("pending", "extra_check")))
+    stmt = select(Problem).where(Problem.status.in_(ON_CHECK))
     if user.role != "admin":
         stmt = stmt.where(Problem.district_id.in_([d.id for d in user.districts] or [-1]))
     return [to_list_item(db, p) for p in db.scalars(stmt.order_by(Problem.created_at)).all()]
@@ -211,21 +247,25 @@ def moderate(pid: int, data: ModerationIn, db: Session = Depends(get_db),
     p = get_problem(db, pid)
     if not can_moderate(user, p):
         raise HTTPException(403, "Проблема вне закреплённых за вами районов")
-    if p.status not in ("pending", "extra_check"):
+    if p.status not in ON_CHECK:
         raise HTTPException(400, "Сообщение уже проверено")
     new_status = {
         "confirm": "confirmed", "reject": "rejected", "duplicate": "duplicate",
-        "extra_check": "extra_check", "request_info": "extra_check",
+        "extra_check": "extra_check", "request_info": "needs_info",
     }[data.action]
     comment = data.comment.strip()
     if data.action == "reject" and not comment:
         raise HTTPException(400, "Укажите причину отклонения")
+    if data.action == "request_info" and not comment:
+        raise HTTPException(400, "Напишите, какие сведения нужны от автора")
+    if data.action == "confirm" and data.priority:
+        p.priority = data.priority
     if data.action == "duplicate":
         if not data.duplicate_of or not db.get(Problem, data.duplicate_of):
             raise HTTPException(400, "Укажите номер исходной проблемы")
         comment = f"Дубликат проблемы №{data.duplicate_of}. {comment}".strip()
     if data.action == "request_info":
-        comment = f"Запрошены дополнительные сведения: {comment}"
+        comment = f"Нужны уточнения: {comment}"
     db.add(ModerationHistory(problem_id=p.id, moderator_id=user.id, old_status=p.status, new_status=new_status, comment=comment))
     db.add(AuditLog(user_id=user.id, action=f"moderate:{data.action}", entity="problem", entity_id=p.id))
     p.status = new_status

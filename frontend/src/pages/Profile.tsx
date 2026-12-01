@@ -19,15 +19,16 @@ export default function Profile() {
   const [subD, setSubD] = useState<number[]>([]);
   const [subC, setSubC] = useState<number[]>([]);
   const [saved, setSaved] = useState(false);
+  const [subError, setSubError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>(user?.role === "executor" ? "works" : user?.role === "sponsor" ? "donations" : "problems");
 
-  const loadPayouts = () => api<Payout[]>("/payouts/mine").then(setPayouts);
+  const loadPayouts = () => api<Payout[]>("/payouts/mine").then(setPayouts).catch(() => {});
   useEffect(() => {
-    api<ProblemItem[]>("/problems", { params: { mine: true } }).then(setMine);
-    api<ProblemItem[]>("/problems/supported").then(setSupported);
-    api<EventItem[]>("/events/participating").then(setEvents);
-    api<EventItem[]>("/events", { params: { mine: true } }).then(setOrganized);
-    api<Donation[]>("/donations/mine").then(setDonations);
+    api<ProblemItem[]>("/problems", { params: { mine: true } }).then(setMine).catch(() => {});
+    api<ProblemItem[]>("/problems/supported").then(setSupported).catch(() => {});
+    api<EventItem[]>("/events/participating").then(setEvents).catch(() => {});
+    api<EventItem[]>("/events", { params: { mine: true } }).then(setOrganized).catch(() => {});
+    api<Donation[]>("/donations/mine").then(setDonations).catch(() => {});
     loadPayouts();
     api<{ district_ids: number[]; category_ids: number[] }>("/subscriptions").then((s) => { setSubD(s.district_ids); setSubC(s.category_ids); });
   }, []);
@@ -38,8 +39,11 @@ export default function Profile() {
   };
 
   const save = async () => {
-    await api("/subscriptions", { method: "PUT", body: { district_ids: subD, category_ids: subC } });
-    setSaved(true);
+    setSubError(null);
+    try {
+      await api("/subscriptions", { method: "PUT", body: { district_ids: subD, category_ids: subC } });
+      setSaved(true);
+    } catch (x) { setSubError(`Не удалось сохранить: ${(x as Error).message}`); }
   };
 
   if (!user) return null;
@@ -78,6 +82,7 @@ export default function Profile() {
             ))}
           </div>
           <button className="btn btn-sm" onClick={save}>Сохранить</button> {saved && <span className="small">✔ Сохранено</span>}
+          <ErrorText error={subError} />
         </div>
       </div>
 
@@ -87,7 +92,7 @@ export default function Profile() {
         ))}
       </div>
       {tab === "problems" && <div className="cards">{mine.map((p) => <ProblemCard key={p.id} p={p} />)}{mine.length === 0 && <p className="muted">Вы ещё не сообщали о проблемах</p>}</div>}
-      {tab === "supported" && <div className="cards">{supported.map((p) => <ProblemCard key={p.id} p={p} />)}</div>}
+      {tab === "supported" && <div className="cards">{supported.map((p) => <ProblemCard key={p.id} p={p} />)}{supported.length === 0 && <p className="muted">Вы ещё не поддержали ни одну проблему</p>}</div>}
       {tab === "events" && (
         <div>
           {organized.length > 0 && <h4>Организую</h4>}

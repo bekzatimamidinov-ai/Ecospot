@@ -69,7 +69,7 @@ def test_поиск_похожих_сообщений_рядом(client, auth, n
 def test_дополнительная_проверка_и_запрос_сведений(client, auth, new_problem):
     p = new_problem()
     r = moderate(client, auth(MOD_LENINSKY), p["id"], "request_info", comment="Пришлите фото ближе")
-    assert r.json()["status"] == "extra_check"
+    assert r.json()["status"] == "needs_info"
     # после доп. проверки сообщение можно подтвердить
     assert moderate(client, auth(MOD_LENINSKY), p["id"], "confirm").json()["status"] == "confirmed"
 
@@ -88,3 +88,39 @@ def test_назначение_модератора_на_районы_админ�
     assert sorted(r.json()["district_ids"]) == [2, 4]
     # не-админ назначать роли не может
     assert client.get("/api/admin/users", headers=auth(MOD_LENINSKY)).status_code == 403
+
+
+def test_модератор_задаёт_приоритет_при_подтверждении(client, auth, new_problem):
+    p = new_problem()
+    r = moderate(client, auth(MOD_LENINSKY), p["id"], "confirm", priority=1)
+    assert r.json()["status"] == "confirmed" and r.json()["priority"] == 1
+
+
+def test_запрос_сведений_требует_пояснения(client, auth, new_problem):
+    p = new_problem()
+    assert moderate(client, auth(MOD_LENINSKY), p["id"], "request_info").status_code == 400
+
+
+def test_автор_дополняет_сообщение_и_оно_возвращается_на_проверку(client, auth, new_problem):
+    p = new_problem()
+    moderate(client, auth(MOD_LENINSKY), p["id"], "request_info", comment="Пришлите фото ближе")
+    mine = client.get("/api/problems", params={"mine": True}, headers=auth(USER)).json()
+    item = next(x for x in mine if x["id"] == p["id"])
+    assert item["status"] == "needs_info" and "Пришлите фото ближе" in item["moderator_comment"]
+
+    body = {"title": "Свалка у дороги, уточнено", "description": "Добавлены подробности и ориентиры",
+            "category_id": 1, "lat": 42.8590, "lng": 74.5560, "address": "у остановки"}
+    r = client.put(f"/api/problems/{p['id']}", json=body, headers=auth(USER))
+    assert r.status_code == 200
+    assert r.json()["status"] == "pending" and r.json()["title"] == "Свалка у дороги, уточнено"
+    # модератор получил уведомление
+    notes = client.get("/api/notifications", headers=auth(MOD_LENINSKY)).json()
+    assert any("дополнил" in n["title"] for n in notes)
+
+
+def test_чужое_или_проверенное_сообщение_изменить_нельзя(client, auth, new_problem):
+    p = new_problem()
+    body = {"title": "Чужая правка", "description": "Пытаюсь изменить чужое", "category_id": 1, "lat": 42.859, "lng": 74.556}
+    assert client.put(f"/api/problems/{p['id']}", json=body, headers=auth(MOD_LENINSKY)).status_code == 403
+    moderate(client, auth(MOD_LENINSKY), p["id"], "confirm")
+    assert client.put(f"/api/problems/{p['id']}", json=body, headers=auth(USER)).status_code == 400
